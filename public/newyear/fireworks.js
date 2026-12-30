@@ -95,7 +95,13 @@
     m.setTransform(1 / LQ, 0, 0, 1 / LQ, 0, 0);
     m.clearRect(0, 0, W, H);
     if (!W || !H) return;
-    if (!bgImg) { paintSceneProcedural(); return; }
+    // 图片未就绪时保持画布透明，让 CSS 上的同一张背景先显示，避免闪现旧雪村兜底
+    if (!bgImg) {
+      c.clearRect(0, 0, W, H);
+      ground = Math.round(H * BG_LAKE_RATIO);
+      lakeTop = ground; lakeBottom = H;
+      return;
+    }
     // Cover-fit the AI background onto the static scene canvas
     var ir = bgImg.naturalWidth / bgImg.naturalHeight, sr = W / H, dw, dh, dx, dy;
     if (ir > sr) { dh = H; dw = H * ir; dx = (W - dw) / 2; dy = 0; }

@@ -73,6 +73,11 @@ body,
   display: block;
 }
 
+/* 首帧先由 CSS 铺出真实海景背景，等画布图片就绪后无感接管，避免闪现旧兜底背景 */
+.fireworks-engine-host #scene {
+  background: #050914 url('/newyear/bg-coast.jpg') center / cover no-repeat;
+}
+
 /* 夜空点击放烟花统一由 React 层编排，避免引擎自带监听重复发射 */
 .fireworks-engine-host #fx {
   pointer-events: none;
