@@ -11,7 +11,7 @@
 - **自定义祝福词 & 分享**：「写祝福」面板可增删、改字、上下调序（含默认的 `2027`，全部可改）；完整词序通过 `#w=` 编码进 URL，点「复制分享链接」发给别人即可原样复刻，兼容旧版 `#m=` 单句分享，并持久化到 `localStorage`。
 - **实时在线人数**：零依赖 Node + SSE + 心跳，右上角显示「在线 N 人」（服务不可用时自动隐藏）。
 - **访问统计后台**：`/admin` 展示总 PV / 总 UV / 今日 PV / 今日 UV / 当前在线与近 7 天明细；密钥在服务器首次启动时自动生成到 `data/admin_token`（也可通过 `ADMIN_TOKEN` 环境变量指定），统计持久化到 `data/stats.json` 且已加入 `.gitignore`，不会进入公开仓库。
-- **移动端 / iPad 适配**：响应式时钟与控制栏、安全区适配；手机竖屏自动推荐横屏预览。
+- **移动端 / iPad 适配**：响应式时钟与控制栏、安全区适配，移动与桌面展示一致。
 
 ## 技术栈
 
@@ -45,7 +45,7 @@ src/
   utils/sound.ts            # 每秒报秒短音与零点撞击音（Web Audio）
   hooks/useCountdown.ts     # 绝对时间戳倒计时
   hooks/useViewport.ts      # 移动端 / iPad / 横竖屏识别
-  components/               # CountdownStage、ControlBar、OnlineCount、LandscapeHint 等
+  components/               # CountdownStage、ControlBar、OnlineCount 等
 public/
   newyear/                  # 主烟花引擎、音频适配器、样式、MIT 协议、背景图
   audio/                    # 9 个烟花音效 mp3（Apache-2.0）

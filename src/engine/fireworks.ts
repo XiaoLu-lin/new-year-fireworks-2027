@@ -217,13 +217,13 @@ async function bootstrap(): Promise<FireworksAPI> {
       const C = F.colors;
       const palette = [C.GOLD, C.WHITE, C.PINK, C.AMBER, C.VIOLET];
 
-      // 全部按用户自定义顺序逐条绽放；第一项沿用「约 1 秒快速亮起」节奏
+      // 全部按用户自定义顺序逐条绽放，统一停留与切换节奏
       const custom = finaleWords.length ? finaleWords : [...APP_CONFIG.defaultFinaleWords];
       const words: Array<{ text: string; hold: number; wait: number; color: number | number[] }> = custom.map(
         (w, i) => ({
           text: w,
-          hold: i === 0 ? 0.7 : i === 1 ? 1.5 : 1.35,
-          wait: i === 0 ? 1.3 : i === 1 ? 2.0 : 1.9,
+          hold: 1.35,
+          wait: 1.9,
           color: i === 0 ? C.GOLD : i === 1 ? [C.WHITE, C.GOLD] : palette[i % palette.length],
         }),
       );

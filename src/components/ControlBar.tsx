@@ -7,8 +7,6 @@ interface Props {
   idle: boolean;
   isCelebrating: boolean;
   previewing: boolean;
-  isMobile: boolean;
-  isPortrait: boolean;
   wishWords: string[];
   onToggleSound: () => void;
   onLaunch: () => void;
@@ -18,7 +16,6 @@ interface Props {
   onRestartCountdown: () => void;
   onSkipToMidnight: () => void;
   onReturnToReal: () => void;
-  onRequestLandscape: () => void;
 }
 
 const btnClass =
@@ -32,8 +29,6 @@ export function ControlBar({
   idle,
   isCelebrating,
   previewing,
-  isMobile,
-  isPortrait,
   wishWords,
   onToggleSound,
   onLaunch,
@@ -43,7 +38,6 @@ export function ControlBar({
   onRestartCountdown,
   onSkipToMidnight,
   onReturnToReal,
-  onRequestLandscape,
 }: Props) {
   const [wishOpen, setWishOpen] = useState(false);
   const [draft, setDraft] = useState('');
@@ -259,22 +253,10 @@ export function ControlBar({
             <span className="text-xs leading-none sm:text-sm">✦</span>
             <span>放一发</span>
           </button>
-          {isMobile && isPortrait ? (
-            <button
-              type="button"
-              className={`${btnClass} border-[#e8c27a]/55 text-[#ffe4b8]`}
-              onClick={onRequestLandscape}
-              title="横屏预览推荐"
-            >
-              <span className="text-xs leading-none sm:text-sm">⟳</span>
-              <span>横屏预览</span>
-            </button>
-          ) : (
-            <button type="button" className={btnClass} onClick={onToggleFullscreen} title="快捷键 F">
-              <span className="text-xs leading-none sm:text-sm">{isFullscreen ? '⤡' : '⤢'}</span>
-              <span>{isFullscreen ? '退出全屏' : '全屏'}</span>
-            </button>
-          )}
+          <button type="button" className={btnClass} onClick={onToggleFullscreen} title="快捷键 F">
+            <span className="text-xs leading-none sm:text-sm">{isFullscreen ? '⤡' : '⤢'}</span>
+            <span>{isFullscreen ? '退出全屏' : '全屏'}</span>
+          </button>
         </div>
       </div>
 

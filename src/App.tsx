@@ -3,14 +3,12 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 import { APP_CONFIG, getTargetTimestamp } from './config';
 import { loadFireworksEngine, type FireworksAPI } from './engine/fireworks';
 import { useCountdown } from './hooks/useCountdown';
-import { useViewport } from './hooks/useViewport';
 import { playMidnightHit } from './utils/sound';
 import { trackPageView } from './utils/stats';
 import { FireworksHost } from './components/FireworksHost';
 import { CountdownStage } from './components/CountdownStage';
 import { ControlBar } from './components/ControlBar';
 import { OnlineCount } from './components/OnlineCount';
-import { LandscapeHint } from './components/LandscapeHint';
 
 const WISH_WORDS_KEY = 'ny_wish_words_v2';
 const MAX_WISH_WORDS = 8;
@@ -65,9 +63,6 @@ export default function App() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [idle, setIdle] = useState(false);
   const [previewing, setPreviewing] = useState(false);
-  const viewport = useViewport();
-  const [landscapeHintOpen, setLandscapeHintOpen] = useState(false);
-  const landscapeDismissedRef = useRef(false);
   const [wishWords, setWishWords] = useState<string[]>(loadWishWords);
 
   const celebratedRef = useRef(false);
@@ -249,20 +244,6 @@ export default function App() {
 
   useEffect(() => clearCelebrationTimers, [clearCelebrationTimers]);
 
-  // 移动端竖屏时推荐横屏预览；横屏后自动收起，用户关闭后本次会话不再自动弹
-  useEffect(() => {
-    if (viewport.isMobile && viewport.isPortrait && !landscapeDismissedRef.current) {
-      setLandscapeHintOpen(true);
-    } else {
-      setLandscapeHintOpen(false);
-    }
-  }, [viewport.isMobile, viewport.isPortrait]);
-
-  const handleCloseLandscape = useCallback(() => {
-    landscapeDismissedRef.current = true;
-    setLandscapeHintOpen(false);
-  }, []);
-
   const emitAt = useCallback((x: number, y: number) => {
     const api = apiRef.current;
     if (!api) return;
@@ -331,8 +312,6 @@ export default function App() {
         idle={idle}
         isCelebrating={countdown.isCelebrating}
         previewing={previewing}
-        isMobile={viewport.isMobile}
-        isPortrait={viewport.isPortrait}
         wishWords={wishWords}
         onToggleSound={handleToggleSound}
         onLaunch={handleLaunch}
@@ -342,10 +321,7 @@ export default function App() {
         onRestartCountdown={handleRestartCountdown}
         onSkipToMidnight={handleSkipToMidnight}
         onReturnToReal={handleReturnToReal}
-        onRequestLandscape={() => setLandscapeHintOpen(true)}
       />
-
-      <LandscapeHint open={landscapeHintOpen} onClose={handleCloseLandscape} />
     </div>
   );
 }
