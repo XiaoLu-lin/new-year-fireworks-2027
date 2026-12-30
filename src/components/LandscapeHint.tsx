@@ -1,18 +1,25 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 interface Props {
   open: boolean;
   onClose: () => void;
 }
 
+type LockState = 'idle' | 'trying' | 'done' | 'unsupported';
+
 /**
  * 移动端竖屏横屏引导：
- * 浏览器无法在普通网页里强制旋转屏幕（screen.orientation.lock 仅限部分全屏场景），
- * 因此用轻量引导层推荐用户横屏，并在支持的设备上尝试锁定。
+ * 普通网页无法直接旋转硬件屏幕；Android Chrome 需要先进入全屏才能调用
+ * screen.orientation.lock('landscape')，iOS Safari 不支持该 API，需明确提示手动横屏。
  */
 export function LandscapeHint({ open, onClose }: Props) {
+  const [state, setState] = useState<LockState>('idle');
+  const [message, setMessage] = useState('');
+
   useEffect(() => {
     if (!open) return;
+    setState('idle');
+    setMessage('');
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -22,14 +29,43 @@ export function LandscapeHint({ open, onClose }: Props) {
 
   if (!open) return null;
 
-  const tryLock = () => {
+  const tryLock = async () => {
+    setState('trying');
+    setMessage('');
+    const doc = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
     const orientation = screen.orientation as ScreenOrientation & {
       lock?: (type: string) => Promise<void>;
     };
-    if (typeof orientation?.lock === 'function') {
-      void orientation.lock('landscape').catch(() => {});
+
+    try {
+      // 先进入全屏：Android Chrome 等非全屏场景调用 orientation.lock 会直接拒绝
+      if (!document.fullscreenElement) {
+        if (typeof doc.requestFullscreen === 'function') {
+          await doc.requestFullscreen();
+        } else if (typeof doc.webkitRequestFullscreen === 'function') {
+          await doc.webkitRequestFullscreen();
+        }
+      }
+      if (typeof orientation?.lock === 'function') {
+        await orientation.lock('landscape');
+        setState('done');
+        onClose();
+        // 极少数设备锁定 API 成功但屏幕未转，兜底再同步一次视口
+        window.setTimeout(() => window.dispatchEvent(new Event('resize')), 260);
+        return;
+      }
+      setState('unsupported');
+      setMessage('当前浏览器不支持自动旋转：请关闭手机「旋转锁定」，再横过来即可');
+    } catch {
+      setState('unsupported');
+      setMessage('浏览器限制了自动旋转：请关闭手机「旋转锁定」，再横过来即可');
     }
   };
+
+  const label =
+    state === 'trying' ? '正在切换…' : state === 'done' ? '已切换横屏' : '进入全屏并横屏';
 
   return (
     <div
@@ -73,14 +109,20 @@ export function LandscapeHint({ open, onClose }: Props) {
         <p className="mt-3 text-xs leading-relaxed text-white/55">
           将手机旋转至横屏，夜空烟花、粒子祝福与湖面倒影会完整呈现
         </p>
+        {message && (
+          <p className="mt-3 rounded-xl border border-[#e8c27a]/25 bg-[#e8c27a]/10 px-3 py-2 text-[11px] leading-relaxed text-[#ffe4b8]">
+            {message}
+          </p>
+        )}
 
         <div className="mt-6 flex flex-col gap-2.5">
           <button
             type="button"
-            className="rounded-xl border border-[#e8c27a]/60 bg-[#e8c27a]/20 px-4 py-2.5 text-xs tracking-[0.18em] text-[#ffe4b8] transition active:scale-95"
+            disabled={state === 'trying'}
+            className="rounded-xl border border-[#e8c27a]/60 bg-[#e8c27a]/20 px-4 py-2.5 text-xs tracking-[0.18em] text-[#ffe4b8] transition active:scale-95 disabled:opacity-60"
             onClick={tryLock}
           >
-            尝试自动横屏
+            {label}
           </button>
           <button
             type="button"

@@ -11,6 +11,14 @@ export interface ViewportInfo {
   isTouch: boolean;
 }
 
+/** 优先用 screen.orientation.type 判定，兼容 iOS Safari 旋转后 innerWidth/innerHeight 更新滞后 */
+function portraitNow(w: number, h: number): boolean {
+  const type = screen.orientation?.type;
+  if (type === 'portrait-primary' || type === 'portrait-secondary') return true;
+  if (type === 'landscape-primary' || type === 'landscape-secondary') return false;
+  return h > w;
+}
+
 function detect(): ViewportInfo {
   if (typeof window === 'undefined') {
     return { isMobile: false, isTablet: false, isPortrait: false, isTouch: false };
@@ -23,7 +31,7 @@ function detect(): ViewportInfo {
   const isIPad = /iPad/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const isTablet = isIPad || (isTouch && Math.min(w, h) >= 720);
   const isMobile = !isTablet && (isTouch || Math.min(w, h) < 640);
-  return { isMobile, isTablet, isPortrait: h > w, isTouch };
+  return { isMobile, isTablet, isPortrait: portraitNow(w, h), isTouch };
 }
 
 /** 监听窗口尺寸与屏幕旋转，供移动端 / iPad 适配与横屏引导使用 */
@@ -31,12 +39,24 @@ export function useViewport(): ViewportInfo {
   const [info, setInfo] = useState<ViewportInfo>(detect);
 
   useEffect(() => {
+    let timer: number | undefined;
     const sync = () => setInfo(detect());
-    window.addEventListener('resize', sync);
-    window.addEventListener('orientationchange', sync);
+    // iOS Safari 在 orientationchange 时 innerWidth/innerHeight 可能仍是旧值，补一次延迟同步
+    const syncDeferred = () => {
+      sync();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(sync, 240);
+    };
+    window.addEventListener('resize', syncDeferred);
+    window.addEventListener('orientationchange', syncDeferred);
+    screen.orientation?.addEventListener?.('change', syncDeferred);
+    window.visualViewport?.addEventListener?.('resize', syncDeferred);
     return () => {
-      window.removeEventListener('resize', sync);
-      window.removeEventListener('orientationchange', sync);
+      window.clearTimeout(timer);
+      window.removeEventListener('resize', syncDeferred);
+      window.removeEventListener('orientationchange', syncDeferred);
+      screen.orientation?.removeEventListener?.('change', syncDeferred);
+      window.visualViewport?.removeEventListener?.('resize', syncDeferred);
     };
   }, []);
 
