@@ -527,14 +527,25 @@
       else busyUntil = time + (s.wait || 1);
     }
     if (time >= nextShell && lively > 0) {
-      nextShell = time + r(0.7, 1.9) / lively / (calm ? 0.4 : 1);
-      // 常规烟花偏向两侧发射，把画面中央留给倒计时时钟与烟花文字
-      var words = letters.length > 0, x = (rnd() < 0.5 ? r(0.06, 0.28) : r(0.72, 0.94)) * W, y = ground * r(words ? 0.3 : 0.16, words ? 0.62 : 0.5), small = 1;
-      if (words && W < 700) { var z = wordBox; small = 0.5; x = r(0.12, 0.88) * W; y = z && rnd() < 0.55 && z[0] > 150 ? r(74, z[0] - 62) : Math.min(ground - 40, (z ? z[1] : ground * 0.6) + r(48, 90)); }
+      var words = letters.length > 0;
+      // 有文字时降低自动发射密度并收紧到两侧，把中央留给文字
+      var pace = Math.min(lively, words ? 1.1 : lively);
+      nextShell = time + r(words ? 1.1 : 0.7, words ? 2.2 : 1.9) / pace / (calm ? 0.4 : 1);
+      var x = (rnd() < 0.5 ? r(words ? 0.05 : 0.06, words ? 0.22 : 0.28) : r(words ? 0.78 : 0.72, words ? 0.95 : 0.94)) * W, y = ground * r(words ? 0.3 : 0.16, words ? 0.62 : 0.5), small = words ? 0.75 : 1;
+      if (words && W < 700) { small = 0.5; x = (rnd() < 0.5 ? r(0.06, 0.24) : r(0.76, 0.94)) * W; }
       launch(x, Math.max(56, y), pick(['peony', 'peony', 'twin', 'willow', 'ring', 'snowflake', 'crackle']), pick([GOLD, WHITE, RED, BLUE, PINK, MINT, VIOLET]), 0, null, small);
     }
   }
-  function salvo(n) { for (var i = 0; i < n; i++) launch((n === 1 ? 0.5 : 0.12 + 0.76 * i / (n - 1)) * W, Math.max(60, ground * (0.24 + 0.16 * ((i + 1) % 2))), pick(['peony', 'twin', 'willow', 'ring', 'snowflake']), pick([GOLD, RED, BLUE, MINT, PINK, VIOLET]), i * 0.13); }
+  // 有文字正在展示时，齐射也只走左右两侧，避免中间炸开盖住文字
+  function salvo(n) {
+    var sidesOnly = letters.length > 0;
+    for (var i = 0; i < n; i++) {
+      var x = sidesOnly
+        ? (i % 2 ? r(0.76, 0.94) : r(0.06, 0.24)) * W
+        : (n === 1 ? 0.5 : 0.12 + 0.76 * i / (n - 1)) * W;
+      launch(x, Math.max(60, ground * (0.24 + 0.16 * ((i + 1) % 2))), pick(['peony', 'twin', 'willow', 'ring', 'snowflake']), pick([GOLD, RED, BLUE, MINT, PINK, VIOLET]), i * 0.13, null, sidesOnly ? 0.8 : 1);
+    }
+  }
   var looping = true;
 
   var past = 0, running = false, hidden = false, paused = false;
