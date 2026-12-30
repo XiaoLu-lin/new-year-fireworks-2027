@@ -196,7 +196,7 @@
   function spark(x, y, vx, vy, life, c, o) {
     if (sparks.length > 2600) return;
     o = o || {};
-    sparks.push({ x: x, y: y, lx: x, ly: y, vx: vx, vy: vy, age: 0, life: life, c: c, c2: o.c2, drag: o.drag === undefined ? 1.7 : o.drag, g: o.g === undefined ? 46 : o.g, w: o.w || 1.5, tw: o.tw || 0, lag: o.lag || 6, crackle: o.crackle || 0 });
+    sparks.push({ x: x, y: y, lx: x, ly: y, vx: vx, vy: vy, age: 0, life: life, c: c, c2: o.c2, drag: o.drag === undefined ? 1.7 : o.drag, g: o.g === undefined ? 46 : o.g, w: o.w || 1.5, tw: o.tw || 0, lag: o.lag || 6, crackle: o.crackle || 0, tag: o.tag || '' });
   }
   function flash(x, y, c, p) { flashes.push({ x: x, y: y, c: COLORS[c], p: p, age: 0 }); if (flashes.length > 9) flashes.shift(); }
   function puff(x, y, n, s) { if (calm) return; for (var i = 0; i < n; i++) smoke.push({ x: x + r(-s, s) * 0.4, y: y + r(-s, s) * 0.4, s: s * r(0.6, 1.1), vx: r(-3, 9), age: 0, life: r(3.5, 6) }); if (smoke.length > 34) smoke.splice(0, smoke.length - 34); }
@@ -297,12 +297,14 @@
     var z = zone(), l = layout(text, z.w, (z.bottom - z.top) * 0.86, fontScale), total = l.lines.length * l.f * 1.04, y = (z.top + z.bottom) / 2 - total / 2 + l.f * 0.52 + (yOffset || 0);
     var budget = (W < 700 ? 620 : 980) / l.lines.length;
     wordBox = [y - l.f * 0.6, y - l.f * 0.6 + total];
+    var isDigit = tag === 'digit';
     l.lines.forEach(function (line, i) {
       var cy = y + i * l.f * 1.04, set = points(line, l.f, W / 2, cy, budget), col = Array.isArray(c) ? c[i % c.length] : c;
       var go = function (bx, by) {
         var k = Math.max(0.95, set.step * 0.6);
         set.p.forEach(function (p) {
-          letters.push({ x0: bx, y0: by, x: bx, y: by, lx: bx, ly: by, tx: p[0], ty: p[1], age: 0, fly: instant ? r(0.16, 0.26) : r(0.62, 0.98), hold: hold + r(-0.12, 0.5), c: rnd() < 0.2 ? WHITE : col, s: k * r(0.8, 1.2), ph: r(0, 6.28), sp: r(5, 13), tag: tag || '' });
+          // 倒计时数字每秒切换：收紧成形与停留抖动，保证在下一秒前完成散开
+          letters.push({ x0: bx, y0: by, x: bx, y: by, lx: bx, ly: by, tx: p[0], ty: p[1], age: 0, fly: instant ? (isDigit ? r(0.12, 0.18) : r(0.16, 0.26)) : r(0.62, 0.98), hold: isDigit ? hold + r(-0.02, 0.08) : hold + r(-0.12, 0.5), c: rnd() < 0.2 ? WHITE : col, s: k * r(0.8, 1.2), ph: r(0, 6.28), sp: r(5, 13), tag: tag || '' });
         });
         ball(bx, by, 26, 250 * size(), 0.9, WHITE, { tw: 1 });
       };
@@ -368,7 +370,9 @@
         seg(px - (s.x - px) * 1.6, py - (s.y - py) * 1.6, s.x, s.y, s.c, 0.62, 1.4); c.globalAlpha = 0.9; dot(s, s.s * 2.1); continue;
       }
       if (a2 > s.fly + s.hold) {
-        if (!calm || rnd() < 0.3) spark(s.x, s.y, r(-26, 26), r(-22, 18), r(0.7, 1.7), s.c, { g: 74, drag: 1.1, w: 1.2, tw: 0.9, lag: 6 });
+        // 倒计时数字的散开火花快速收尾，避免残影盖住下一秒的新数字
+        var sd = s.tag === 'digit' ? r(0.22, 0.4) : r(0.7, 1.7);
+        if (!calm || rnd() < 0.3) spark(s.x, s.y, r(-26, 26), r(-22, 18), sd, s.c, { g: 74, drag: 1.1, w: 1.2, tw: 0.9, lag: 6, tag: s.tag });
         letters[i] = letters[letters.length - 1]; letters.pop(); continue;
       }
       var settle = Math.min(1, (a2 - s.fly) / 0.5), tw = 0.72 + 0.28 * Math.sin(time * s.sp + s.ph), late = clamp((s.fly + s.hold - a2) / 0.6, 0.5, 1);
@@ -540,7 +544,14 @@
   var api = window.Fireworks = {
     play: play, write: write, launch: launch, salvo: salvo, sound: sound, step: step, clean: clean, resize: resize,
     colors: { GOLD: GOLD, WHITE: WHITE, RED: RED, BLUE: BLUE, PINK: PINK, MINT: MINT, VIOLET: VIOLET, AMBER: AMBER },
-    loop: function (v) { looping = v; }, lively: function (v) { lively = v; }, pause: function (v) { paused = !!v; }, clear: function (onlyTag) { letters.forEach(function (l) { if (!onlyTag || l.tag === onlyTag) l.hold = 0; }); if (!onlyTag) shells = shells.filter(function (q) { return !q.then; }); }, get time() { return time; }, get size() { return [W, H, ground]; }
+    loop: function (v) { looping = v; }, lively: function (v) { lively = v; }, pause: function (v) { paused = !!v; }, clear: function (onlyTag) {
+      letters.forEach(function (l) { if (!onlyTag || l.tag === onlyTag) l.hold = 0; });
+      // 同步清掉同类粒子散开后的残留火花，防止上一数字挡住下一数字
+      for (var i = sparks.length - 1; i >= 0; i--) {
+        if (!onlyTag || sparks[i].tag === onlyTag) sparks.splice(i, 1);
+      }
+      if (!onlyTag) shells = shells.filter(function (q) { return !q.then; });
+    }, get time() { return time; }, get size() { return [W, H, ground]; }
   };
   resize();
   if (window.ResizeObserver) { var tmo; new ResizeObserver(function () { clearTimeout(tmo); tmo = setTimeout(function () { var b = sceneC.parentNode.getBoundingClientRect(); if (Math.round(b.width) !== W || Math.abs(Math.round(b.height) - H) > 90) resize(); }, 120); }).observe(sceneC.parentNode); }
