@@ -1,0 +1,12 @@
+services:
+  newyear:
+    build: .
+    container_name: newyear-2027
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8788
+    ports:
+      - "127.0.0.1:8788:8788"
+    volumes:
+      - ./data:/app/data

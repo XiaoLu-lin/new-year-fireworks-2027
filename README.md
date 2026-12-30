@@ -58,6 +58,15 @@ data/                       # 运行时生成：admin_token、stats.json（不�
 
 在线人数使用进程内存保存会话，**只能起 1 个 Node 实例**；多实例或负载均衡会导致人数不准。
 
+**Docker Compose（推荐）**：宿主机无需安装 Node，数据卷 `./data` 持久化统计与后台密钥。
+
+```bash
+npm run build
+docker compose up -d --build
+```
+
+容器仅监听 `127.0.0.1:8788`，由宿主机 Nginx 反代 HTTPS。也可不用容器，直接在宿主机运行：
+
 ```bash
 npm run build
 HOST=127.0.0.1 PORT=8788 node server.mjs
