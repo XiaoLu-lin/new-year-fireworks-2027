@@ -1,0 +1,9 @@
+node_modules/
+dist/
+data/
+*.tsbuildinfo
+font-preview/
+.workbuddy/
+.DS_Store
+*.log
+调研元旦倒计时开源特效库.miora

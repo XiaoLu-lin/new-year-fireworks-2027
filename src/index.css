@@ -1,0 +1,389 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@font-face {
+  font-family: '华文琥珀';
+  src: url('/fonts/huawen-hupo.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Space Grotesk';
+  src: url('/fonts/space-grotesk-700.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Oswald';
+  src: url('/fonts/oswald-200.woff2') format('woff2');
+  font-weight: 200;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Quicksand';
+  src: url('/fonts/quicksand-300.woff2') format('woff2');
+  font-weight: 300;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --px: 50%;
+  --py: 45%;
+  --parallax-x: 0px;
+  --parallax-y: 0px;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #050914;
+}
+
+/* ---------- 底层烟花引擎宿主（Yvsleyen00941/new-year-countdown） ---------- */
+.fireworks-engine-host {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.fireworks-engine-host .stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: #060914;
+}
+
+.fireworks-engine-host .stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* 夜空点击放烟花统一由 React 层编排，避免引擎自带监听重复发射 */
+.fireworks-engine-host #fx {
+  pointer-events: none;
+}
+
+/* ---------- 氛围层：指针光晕 / 最后 10 秒渐暖 / 零点闪光 ---------- */
+.cursor-glow {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(520px circle at var(--px) var(--py), rgba(150, 190, 255, 0.11), transparent 62%);
+  mix-blend-mode: screen;
+}
+
+.warm-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(ellipse 80% 60% at 50% 60%, rgba(255, 186, 96, 0.16), transparent 70%);
+  opacity: 0;
+  transition: opacity 1.2s ease;
+}
+
+.warm-veil.active {
+  opacity: 1;
+}
+
+.midnight-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 48%, rgba(255, 250, 232, 0.92), rgba(255, 220, 150, 0.35) 45%, transparent 75%);
+  animation: flash-out 1.15s ease-out both;
+}
+
+@keyframes flash-out {
+  0% { opacity: 0; }
+  10% { opacity: 0.85; }
+  100% { opacity: 0; }
+}
+
+.parallax-layer {
+  transform: translate3d(var(--parallax-x), var(--parallax-y), 0);
+  will-change: transform;
+}
+
+/* ---------- 数字视觉：月白冰银 → 零点暖金 ---------- */
+.silver-text {
+  color: #f4f7ff;
+  text-shadow: 0 2px 24px rgba(140, 180, 255, 0.25);
+}
+
+.gold-text {
+  background: linear-gradient(180deg, #fff8e6 0%, #ffdfa0 55%, #e8b45e 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 16px rgba(240, 185, 100, 0.28));
+}
+
+.warm-transition {
+  transition: background 1.4s ease, filter 1.4s ease;
+}
+
+.soft-glow {
+  text-shadow: 0 0 32px rgba(245, 210, 150, 0.4);
+}
+
+.hairline {
+  background: linear-gradient(90deg, transparent, rgba(210, 225, 255, 0.45), transparent);
+}
+
+@keyframes digit-roll {
+  0% { opacity: 0; transform: translateY(0.26em) scale(0.94); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.digit-roll {
+  animation: digit-roll 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes final-impact {
+  0% { opacity: 0; transform: scale(1.42); filter: blur(10px); }
+  18% { opacity: 1; transform: scale(0.95); filter: blur(0); }
+  48% { transform: scale(1.04); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+.final-digit {
+  animation: final-impact 0.92s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes ghost-fade {
+  0% { opacity: 0.32; transform: scale(1.04) translateY(0); filter: blur(0); }
+  100% { opacity: 0; transform: scale(1.28) translateY(-6%); filter: blur(8px); }
+}
+
+.digit-ghost {
+  animation: ghost-fade 0.5s ease-out both;
+}
+
+@keyframes ring-pulse {
+  0% { transform: scale(0.9); opacity: 0; }
+  25% { opacity: 0.8; }
+  100% { transform: scale(1.45); opacity: 0; }
+}
+
+.final-ring {
+  animation: ring-pulse 1s ease-out both;
+}
+
+/* ---------- 零点转场：炸裂闪光 → 扩散金环 → 光幕扫过 ---------- */
+@keyframes burst-flash {
+  0% { opacity: 0; }
+  8% { opacity: 0.95; }
+  100% { opacity: 0; }
+}
+
+.transition-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 48%, rgba(255, 252, 238, 0.96), rgba(255, 214, 140, 0.42) 42%, transparent 76%);
+  animation: burst-flash 1.3s ease-out both;
+}
+
+@keyframes burst-ring {
+  0% { transform: translate(-50%, -50%) scale(0.1); opacity: 0.95; border-width: 4px; }
+  100% { transform: translate(-50%, -50%) scale(1.9); opacity: 0; border-width: 1px; }
+}
+
+.transition-ring {
+  position: fixed;
+  left: 50%;
+  top: 48%;
+  z-index: 29;
+  width: 60vmin;
+  height: 60vmin;
+  border-radius: 9999px;
+  border: 4px solid rgba(255, 232, 180, 0.9);
+  box-shadow: 0 0 60px rgba(255, 210, 130, 0.55), inset 0 0 40px rgba(255, 210, 130, 0.25);
+  pointer-events: none;
+  animation: burst-ring 1.25s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes sweep-beam {
+  0% { opacity: 0; transform: translateX(-120%) skewX(-18deg); }
+  20% { opacity: 0.55; }
+  100% { opacity: 0; transform: translateX(220%) skewX(-18deg); }
+}
+
+.transition-sweep {
+  position: fixed;
+  top: -20%;
+  left: 0;
+  z-index: 12;
+  width: 36vw;
+  height: 140%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 236, 190, 0.3), rgba(255, 255, 255, 0.5), rgba(255, 236, 190, 0.3), transparent);
+  filter: blur(32px);
+  animation: sweep-beam 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both;
+}
+
+@keyframes midnight-shake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  18% { transform: translate3d(-4px, 3px, 0); }
+  36% { transform: translate3d(4px, -2px, 0); }
+  54% { transform: translate3d(-2px, -3px, 0); }
+  72% { transform: translate3d(2px, 2px, 0); }
+}
+
+.midnight-shake {
+  animation: midnight-shake 0.55s ease-out both;
+}
+
+@keyframes zodiac-in {
+  0% { opacity: 0; transform: scale(0.7) rotate(-8deg); }
+  100% { opacity: 0.85; transform: scale(1) rotate(0); }
+}
+
+.zodiac-in {
+  animation: zodiac-in 1.2s cubic-bezier(0.16, 1, 0.3, 1) 0.75s both;
+}
+
+@keyframes celebration-in {
+  0% { opacity: 0; transform: translateY(24px) scale(0.94); letter-spacing: 0.42em; }
+  100% { opacity: 1; transform: translateY(0) scale(1); letter-spacing: 0.14em; }
+}
+
+.celebration-in {
+  animation: celebration-in 1.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes char-rise {
+  0% { opacity: 0; transform: translateY(0.4em) scale(0.85); filter: blur(8px); }
+  100% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+}
+
+.char-rise {
+  animation: char-rise 1s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes soft-fade-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.soft-fade-in {
+  animation: soft-fade-in 1.2s ease-out 0.35s both;
+}
+
+/* ---------- 倒计时特效层 ---------- */
+.shimmer-beam {
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.08) 42%,
+    rgba(255, 236, 195, 0.2) 50%,
+    rgba(255, 255, 255, 0.08) 58%,
+    transparent 100%
+  );
+  transform: skewX(-18deg);
+}
+
+@keyframes tension-pulse {
+  0%, 100% { box-shadow: inset 0 0 90px rgba(255, 150, 70, 0.08); }
+  50% { box-shadow: inset 0 0 160px rgba(255, 120, 60, 0.26); }
+}
+
+.tension-edge {
+  animation: tension-pulse 1s ease-in-out infinite;
+}
+
+/* ---------- 点击涟漪 ---------- */
+@keyframes click-ripple {
+  0% { transform: translate(-50%, -50%) scale(0.2); opacity: 0.85; }
+  100% { transform: translate(-50%, -50%) scale(2.4); opacity: 0; }
+}
+
+.click-ripple {
+  position: fixed;
+  z-index: 15;
+  width: 84px;
+  height: 84px;
+  border-radius: 9999px;
+  border: 1px solid rgba(200, 224, 255, 0.8);
+  box-shadow: 0 0 24px rgba(160, 200, 255, 0.45), inset 0 0 18px rgba(160, 200, 255, 0.2);
+  pointer-events: none;
+  animation: click-ripple 0.72s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* ---------- 控制栏自动隐藏 ---------- */
+.control-bar {
+  transition: opacity 0.55s ease, transform 0.55s ease;
+}
+
+.control-bar[data-idle='true'] {
+  opacity: 0;
+  transform: translateY(10px);
+  pointer-events: none;
+}
+
+/* ---------- 倒计时数字：宽一点、圆滑的空心霓虹描边 ---------- */
+.digit-neon {
+  font-family: 'Quicksand', 'PingFang SC', sans-serif;
+  font-weight: 300;
+  font-size: clamp(8rem, 18vw, 14rem);
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: transparent;
+  -webkit-text-stroke: 5px rgba(255, 120, 195, 0.98);
+  text-shadow:
+    0 0 28px rgba(255, 80, 175, 0.9),
+    0 0 70px rgba(255, 80, 175, 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .digit-roll,
+  .digit-ghost,
+  .final-digit,
+  .final-ring,
+  .celebration-in,
+  .char-rise,
+  .soft-fade-in,
+  .click-ripple,
+  .transition-flash,
+  .transition-ring,
+  .transition-sweep,
+  .midnight-shake,
+  .zodiac-in {
+    animation: none !important;
+  }
+}
+
+/* ---------- 移动端 / iPad 安全区与触控适配 ---------- */
+@media (max-width: 640px) {
+  .control-bar {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .wish-panel {
+    margin-bottom: 10px;
+  }
+}
+
+@media (min-width: 641px) and (max-width: 1024px) {
+  .control-bar {
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+  }
+}

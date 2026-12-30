@@ -1,0 +1,30 @@
+Fireworks engine attribution / 烟花引擎版权声明
+================================================
+
+Active fireworks engine (public/newyear/):
+  - New Year Countdown by Yorben Vander Sleyen
+    https://github.com/Yvsleyen00941/new-year-countdown
+    https://github.com/Yvsleyen00941/fireworks-wish
+    Licensed under the MIT License. Full text: public/newyear/LICENSE
+
+  Local adaptations in public/newyear/fireworks.js:
+    - Added 'PingFang SC' / 'Microsoft YaHei' to the text sampling font stack.
+    - Routed sound.lift / sound.boom / sound.crackle / sound.puff to
+      window.NewYearSound (our own mp3 sound manager) when available.
+    - write() gained tag / yOffset / fontScale / silent; clear(onlyTag) supports
+      per-tag removal; direct() fixes call + wait timing and forwards
+      yOffset / fontScale; automatic shells favour the left/right sides.
+    - Added pause(v) to the public API for the React control bar.
+
+Audio assets (public/audio/*.mp3) and the soundManager configuration:
+  - Firework_Simulator by NianBroken
+    https://github.com/NianBroken/Firework_Simulator
+    Copyright (c) 2022 NianBroken. All rights reserved.
+  - NewYearFireworks by zzhougy
+    https://github.com/zzhougy/NewYearFireworks
+    Copyright 2022 NianBroken. Modified 2024 zzhougy. All rights reserved.
+  Both are distributed under the Apache License, Version 2.0.
+  Full license text: public/NOTICE-APACHE-2.0.txt
+
+Archived legacy engine (public/fireworks/, no longer loaded at runtime):
+  - Kept for reference only; the React app now loads public/newyear/fireworks.js.
