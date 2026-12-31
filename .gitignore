@@ -7,3 +7,6 @@ font-preview/
 .DS_Store
 *.log
 调研元旦倒计时开源特效库.miora
+
+# Local diagnostics, deployment archives and scratch files
+work/

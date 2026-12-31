@@ -346,7 +346,9 @@
   function write(text, c, hold, delay, instant, tag, yOffset, fontScale, silent, fixedLayout) {
     if (!text) return 0;
     var z = zone(), l = fixedLayout || layout(text, z.w, (z.bottom - z.top) * 0.86, fontScale), total = l.lines.length * l.f * 1.04, y = (z.top + z.bottom) / 2 - total / 2 + l.f * 0.52 + (yOffset || 0);
-    var budget = (W < 700 ? 620 : 980) / l.lines.length;
+    // 双行共享旧的单行预算会使每行粒子减半、光点变大，笔画容易糊在一起。
+    // 每行维持原来的单行粒子密度，最多两行预算，避免大段文字无限增长。
+    var budget = (W < 700 ? 620 : 980) / Math.max(1, l.lines.length / 2);
     wordBox = [y - l.f * 0.6, y - l.f * 0.6 + total];
     var isDigit = tag === 'digit';
     l.lines.forEach(function (line, i) {
@@ -442,7 +444,7 @@
     var from = fxC, many = clamp(1 - letters.length / 1700, 0.4, 1), n5 = !letters.length && (calm || thrift < 0.8) ? 3 : chain.length;
     for (i = 0; i < n5; i++) { var ch = chain[i]; ch.x.globalCompositeOperation = 'copy'; ch.x.globalAlpha = 1; ch.x.drawImage(from, 0, 0, ch.c.width, ch.c.height); from = ch.c; }
     for (i = n5 - 2; i >= 1; i--) { ch = chain[i]; ch.x.globalCompositeOperation = 'lighter'; ch.x.globalAlpha = 0.85; ch.x.drawImage(chain[i + 1].c, 0, 0, ch.c.width, ch.c.height); }
-    c.globalAlpha = 0.95 * many; c.drawImage(bloomA, 0, 0, W, H); c.globalAlpha = 1;
+    c.globalAlpha = (letters.length ? 0.42 : 0.95) * many; c.drawImage(bloomA, 0, 0, W, H); c.globalAlpha = 1;
     if (bare) { for (i = flashes.length - 1; i >= 0; i--) { flashes[i].age += dt; if (flashes[i].age > 2.6) flashes.splice(i, 1); } c.globalCompositeOperation = 'source-over'; return; }
     // light on the snow
     lx.globalCompositeOperation = 'source-over'; lx.setTransform(1, 0, 0, 1, 0, 0); lx.clearRect(0, 0, light.width, light.height); lx.setTransform(1 / LQ, 0, 0, 1 / LQ, 0, 0); lx.globalCompositeOperation = 'lighter';
