@@ -361,3 +361,6 @@ const Stage = (function StageFactory(window, document, Ticker) {
 
 	return Stage;
 })(window, document, Ticker);
+
+// Local capability marker for dependency validation before loading the renderer.
+window.FireworkStage = Stage;

@@ -17,45 +17,57 @@
 
   var ctx = null;
   var enabled = false;
-  var buffers = {};
-  var rawFiles = {};
+  var files = {};
   var lastPlayed = {};
-  var preloaded = false;
+
+  function fileState(name) {
+    return files[name] || (files[name] = { raw: null, buffer: null, loading: false, decoding: false, attempts: 0 });
+  }
+
+  function decodeFile(name) {
+    var file = fileState(name);
+    if (!ctx || !file.raw || file.buffer || file.decoding) return;
+    file.decoding = true;
+    ctx.decodeAudioData(file.raw.slice(0), function (buffer) {
+      file.buffer = buffer; file.raw = null; file.decoding = false;
+    }, function (error) {
+      file.decoding = false;
+      console.warn('烟花音效解码失败，可重新开启声音重试：' + name, error);
+    });
+  }
 
   function ensureContext() {
     if (ctx) return ctx;
     var AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
-    ctx = new AC();
-    decodeAll();
+    try { ctx = new AC(); }
+    catch (error) { console.warn('创建烟花音效上下文失败', error); return null; }
+    Object.keys(files).forEach(decodeFile);
     return ctx;
   }
 
-  function decodeAll() {
-    if (!ctx) return;
-    Object.keys(SOURCES).forEach(function (type) {
-      var list = buffers[type] || (buffers[type] = []);
-      if (list.length) return;
-      var files = SOURCES[type].files;
-      files.forEach(function (name, i) {
-        var raw = rawFiles[name];
-        if (!raw) return;
-        ctx.decodeAudioData(raw.slice(0), function (buf) {
-          list[i] = buf;
-        }, function () {});
+  function loadFile(name) {
+    var file = fileState(name);
+    if (file.buffer || file.loading) return;
+    if (file.raw) { decodeFile(name); return; }
+    file.loading = true;
+    file.attempts++;
+    fetch(BASE + name)
+      .then(function (response) { if (!response.ok) throw new Error('HTTP ' + response.status); return response.arrayBuffer(); })
+      .then(function (raw) { file.loading = false; file.raw = raw; decodeFile(name); })
+      .catch(function (error) {
+        file.loading = false;
+        console.warn('下载烟花音效失败：' + name, error);
+        if (file.attempts < 3) setTimeout(function () { if (enabled) loadFile(name); }, file.attempts * 500);
       });
-    });
   }
 
   function preload() {
-    if (preloaded) return;
-    preloaded = true;
     Object.keys(SOURCES).forEach(function (type) {
       SOURCES[type].files.forEach(function (name) {
-        fetch(BASE + name)
-          .then(function (r) { if (!r.ok) throw new Error(name); return r.arrayBuffer(); })
-          .then(function (buf) { rawFiles[name] = buf; if (ctx) decodeAll(); })
-          .catch(function () {});
+        var file = fileState(name);
+        if (!file.loading && !file.raw && !file.buffer) file.attempts = 0;
+        loadFile(name);
       });
     });
   }
@@ -71,10 +83,10 @@
         var c = ensureContext();
         if (c) {
           var ready = c.state === 'suspended' ? c.resume() : Promise.resolve();
-          ready.then(function () { api.playSound('lift', 0); }).catch(function () {});
+          ready.then(function () { if (enabled) api.playSound('lift', 0); }).catch(function (error) { console.warn('开启烟花音效失败', error); });
         }
       } else if (ctx && ctx.state === 'running') {
-        ctx.suspend();
+        ctx.suspend().catch(function (error) { console.warn('暂停烟花音效失败', error); });
       }
     },
     unlock: function () { api.setEnabled(true); },
@@ -88,7 +100,7 @@
       if (now - (lastPlayed[type] || 0) < src.minGap) return;
       lastPlayed[type] = now;
 
-      var list = (buffers[type] || []).filter(Boolean);
+      var list = src.files.map(function (name) { return fileState(name).buffer; }).filter(Boolean);
       if (!list.length) return;
       var buffer = list[Math.floor(Math.random() * list.length)];
       var node = ctx.createBufferSource();
@@ -104,5 +116,5 @@
   };
 
   window.NewYearSound = api;
-  preload();
+  // 音效文件仅在用户开启声音时加载，不与首屏资源争用带宽。
 })();

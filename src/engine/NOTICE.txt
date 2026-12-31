@@ -28,3 +28,9 @@ Audio assets (public/audio/*.mp3) and the soundManager configuration:
 
 Archived legacy engine (public/fireworks/, no longer loaded at runtime):
   - Kept for reference only; the React app now loads public/newyear/fireworks.js.
+
+Experimental ordinary-shell renderer (public/fireworks/nian-renderer.js):
+  Adapted from the locally archived NianBroken/Firework_Simulator script.js.
+  Keeps shell factories, particle physics, trail rendering and attribution.
+  Replaces standalone UI, input, audio and animation scheduling with a host adapter.
+  Current text/countdown/lamb rendering stays in public/newyear/fireworks.js.

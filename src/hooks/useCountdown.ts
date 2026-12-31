@@ -11,8 +11,8 @@ export interface CountdownState {
   finalSeconds: number | null;
 }
 
-function calc(target: number, finalThreshold: number): CountdownState {
-  const totalMs = Math.max(0, target - Date.now());
+export function calcCountdown(target: number, finalThreshold: number, now = Date.now()): CountdownState {
+  const totalMs = Math.max(0, target - now);
   const totalSeconds = Math.ceil(totalMs / 1000);
   const days = Math.floor(totalSeconds / 86400);
   const hours = Math.floor((totalSeconds % 86400) / 3600);
@@ -32,14 +32,18 @@ function calc(target: number, finalThreshold: number): CountdownState {
 
 /** 使用绝对时间戳计算，避免 setInterval 递减漂移与后台标签页节流误差 */
 export function useCountdown(target: number, finalThreshold: number): CountdownState {
-  const [state, setState] = useState<CountdownState>(() => calc(target, finalThreshold));
+  const [state, setState] = useState<CountdownState>(() => calcCountdown(target, finalThreshold));
 
   useEffect(() => {
+    let timer: number;
+    let disposed = false;
     const sync = () => {
+      window.clearTimeout(timer);
+      if (disposed) return;
       setState((prev) => {
-        const next = calc(target, finalThreshold);
+        const next = calcCountdown(target, finalThreshold);
         if (
-          prev.totalMs === next.totalMs &&
+          Math.ceil(prev.totalMs / 1000) === Math.ceil(next.totalMs / 1000) &&
           prev.finalSeconds === next.finalSeconds &&
           prev.isCelebrating === next.isCelebrating
         ) {
@@ -47,12 +51,14 @@ export function useCountdown(target: number, finalThreshold: number): CountdownS
         }
         return next;
       });
+      const remaining = Math.max(0, target - Date.now());
+      if (remaining > 0) timer = window.setTimeout(sync, Math.max(16, remaining % 1000 || 1000));
     };
     sync();
-    const timer = window.setInterval(sync, 200);
     document.addEventListener('visibilitychange', sync);
     return () => {
-      window.clearInterval(timer);
+      disposed = true;
+      window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', sync);
     };
   }, [target, finalThreshold]);

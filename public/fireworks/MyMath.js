@@ -127,3 +127,6 @@ const MyMath = (function MyMathFactory(Math) {
 
 	return MyMath;
 })(Math);
+
+// Local capability marker for dependency validation before loading the renderer.
+window.FireworkMath = MyMath;

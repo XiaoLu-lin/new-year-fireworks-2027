@@ -120,3 +120,14 @@ cat data/admin_token   # 查看服务器生成的后台密钥
 对主引擎的本地改动：中文字体栈补充 `PingFang SC` / `Microsoft YaHei`；音效接入 `window.NewYearSound`；`write()` 增加 `tag` / `yOffset` / `fontScale` / `silent` 参数；`clear(onlyTag)` 支持按标记清除；公开 API 增加 `pause(v)` 与 `resetForCountdown()`；`direct()` 修正 `call + wait` 同帧问题并透传 `yOffset` / `fontScale`；自动发射偏向画面两侧以留出中央倒计时与文字区域。
 
 背景图 `public/newyear/bg-coast.jpg` 为本项目定制素材，水面起始高度通过 `BG_LAKE_RATIO` 与引擎实时倒影对齐。
+
+
+## 当前活动与验证
+
+当前活动固定为 **2027 元旦**，零点沿用访客本地时区；跨年后刷新不会自动跳到 2028。固定开场年份从 `src/config.ts` 传给文字引擎。
+
+运行 `npm test` 会构建并执行加载恢复、祝福分享/存储、输入与静音、持续编排、倒计时、HTTP 异常、会话过期和统计落盘回归测试。发布包排除旧图片、旧引擎和未使用字体，原素材仍保留在源码里。
+
+Docker 镜像只运行 Node 服务，需同时复制 `server/` 模块和构建后的 `dist/`；不用在运行容器里安装前端依赖。`data/` 持久挂载，退出时刷新累计统计。`TRUST_PROXY=1` 仅用于当前容器端口绑定到 127.0.0.1、并由可信 Nginx 设置转发头的部署；直接暴露 Node 时不要启用。
+
+文字扩散范围避让按需求暂不调整。更多弹种、持续祝福和小羊混放保留，降画质优先作用于非文字烟花，不改变正常设备上的倒计时字形。

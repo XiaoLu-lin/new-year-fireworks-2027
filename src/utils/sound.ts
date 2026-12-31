@@ -7,11 +7,11 @@
 let ctx: AudioContext | null = null;
 
 function getContext(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
+  if (typeof window === 'undefined' || !window.NewYearSound?.enabled) return null;
   // 优先复用 mp3 音效管理器的 AudioContext：已由用户手势解锁，且避免多 Context 在 iOS Safari 受限
   const shared = window.NewYearSound?.ctx;
   if (shared) {
-    if (shared.state === 'suspended') void shared.resume();
+    if (shared.state === 'suspended') void shared.resume().catch((error: unknown) => console.warn('恢复倒计时音效失败', error));
     return shared;
   }
   if (!ctx) {
@@ -20,7 +20,7 @@ function getContext(): AudioContext | null {
     ctx = new AudioCtx();
   }
   if (ctx.state === 'suspended') {
-    void ctx.resume();
+    void ctx.resume().catch((error: unknown) => console.warn('恢复倒计时音效失败', error));
   }
   return ctx;
 }

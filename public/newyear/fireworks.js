@@ -39,12 +39,14 @@
   function resize() {
     var box = sceneC.parentNode.getBoundingClientRect(), w = Math.round(box.width), h = Math.round(box.height);
     if (!w || !h) return;
-    W = w; H = h; D = manual ? (window.devicePixelRatio || 1) : Math.min(window.devicePixelRatio || 1, 2) * thrift;
+    W = w; H = h; D = manual ? (window.devicePixelRatio || 1) : Math.min(window.devicePixelRatio || 1, 2);
+    // 文字与倒计时保留原像素密度；thrift 只降低普通烟花和非文字光效的成本。
     [sceneC, fxC].forEach(function (c) { c.width = W * D; c.height = H * D; });
     chain.forEach(function (k) { k.c.width = Math.ceil(W / k.q); k.c.height = Math.ceil(H / k.q); k.x.imageSmoothingQuality = 'high'; });
     light.width = mask.width = Math.ceil(W / LQ); light.height = mask.height = Math.ceil(H / LQ);
     var u = clamp(W / 1000, 0.52, 1.25), pb = doc.getElementById('panel'), pt = pb && pb.offsetParent && !root.classList.contains('tv') ? pb.getBoundingClientRect().top - box.top : 0;
     ground = Math.round(pt > 200 ? pt - (W < 700 ? 34 : 44) * u : H * 0.74);
+    if (window.NianFireworks) window.NianFireworks.setQuality(thrift, calm);
     paintScene();
   }
 
@@ -208,6 +210,37 @@
   function puff(x, y, n, s) { if (calm) return; for (var i = 0; i < n; i++) smoke.push({ x: x + r(-s, s) * 0.4, y: y + r(-s, s) * 0.4, s: s * r(0.6, 1.1), vx: r(-3, 9), age: 0, life: r(3.5, 6) }); if (smoke.length > 34) smoke.splice(0, smoke.length - 34); }
 
   var size = function () { return clamp(Math.min(W * 1.5, (ground - 40) * 1.7) / 720, 0.62, 1.9); };
+  // 分色轮廓采样：卷角、羊毛、笑脸和跳跃四肢，不填实心以保留细节。
+  var lambPoints = (function () {
+    var canvas = doc.createElement('canvas'); canvas.width = 320; canvas.height = 240;
+    var g = canvas.getContext('2d', { willReadFrequently: true }), out = [];
+    function sample(color, draw) {
+      g.clearRect(0, 0, 320, 240); g.strokeStyle = '#fff'; g.lineWidth = 2.1; g.lineCap = 'round'; g.lineJoin = 'round'; draw();
+      var d = g.getImageData(0, 0, 320, 240).data;
+      for (var y = 2; y < 238; y += 2.6) for (var x = 2; x < 318; x += 2.6) {
+        if (d[(Math.round(y) * 320 + Math.round(x)) * 4 + 3] > 100) out.push([(x - 160) / 160, (y - 120) / 160, color]);
+      }
+    }
+    function path(draw) { g.beginPath(); draw(); g.stroke(); }
+    sample(GOLD, function () {
+      path(function () { g.moveTo(190, 106); g.bezierCurveTo(158, 74, 134, 106, 113, 93); g.bezierCurveTo(94, 83, 81, 100, 66, 103); g.bezierCurveTo(40, 98, 25, 117, 40, 136); g.bezierCurveTo(23, 155, 42, 178, 61, 175); g.bezierCurveTo(76, 200, 96, 188, 110, 195); g.bezierCurveTo(134, 206, 155, 188, 175, 189); g.bezierCurveTo(195, 179, 199, 159, 190, 145); });
+      // 两只向内盘绕的金色羊角。
+      [185, 264].forEach(function (cx) { path(function () { for (var t = 0; t <= Math.PI * 4.5; t += 0.08) { var rr = 25 * (1 - t / (Math.PI * 5.1)), xx = cx + Math.cos(t) * rr, yy = 48 + Math.sin(t) * rr; if (!t) g.moveTo(xx, yy); else g.lineTo(xx, yy); } }); });
+      path(function () { g.ellipse(226, 104, 48, 43, -0.12, 0, Math.PI * 2); });
+      path(function () { g.moveTo(184, 91); g.quadraticCurveTo(148, 72, 161, 111); g.quadraticCurveTo(170, 119, 184, 109); g.moveTo(268, 87); g.quadraticCurveTo(292, 71, 302, 96); g.quadraticCurveTo(285, 111, 270, 101); });
+      path(function () { g.moveTo(68, 176); g.lineTo(51, 204); g.quadraticCurveTo(57, 220, 73, 209); g.lineTo(96, 187); g.moveTo(115, 195); g.lineTo(110, 218); g.quadraticCurveTo(125, 230, 137, 213); g.lineTo(146, 192); g.moveTo(175, 171); g.quadraticCurveTo(215, 181, 241, 154); g.quadraticCurveTo(244, 137, 231, 143); g.lineTo(204, 156); });
+      path(function () { g.moveTo(40, 125); g.quadraticCurveTo(9, 108, 18, 144); g.lineTo(34, 149); });
+    });
+    sample(WHITE, function () {
+      [[74,127,15],[101,116,15],[131,122,17],[157,112,14],[65,155,13],[98,159,17],[133,166,17],[162,149,13],[204,69,13],[225,65,14],[246,70,12]].forEach(function (p) { path(function () { g.arc(p[0],p[1],p[2],0.3,5.5); }); });
+      path(function () { g.moveTo(199,101); g.quadraticCurveTo(207,87,215,100); g.moveTo(238,98); g.quadraticCurveTo(246,85,254,96); g.moveTo(221,108); g.quadraticCurveTo(226,116,232,108); g.moveTo(212,122); g.quadraticCurveTo(228,144,245,119); g.quadraticCurveTo(228,129,212,122); });
+    });
+    sample(PINK, function () {
+      path(function () { g.moveTo(166,99); g.lineTo(176,102); g.moveTo(282,94); g.lineTo(293,94); g.moveTo(198,115); g.lineTo(207,117); g.moveTo(248,111); g.lineTo(258,109); });
+    });
+    return out;
+  })();
+
   var KINDS = {
     peony: function (x, y, s, c) { var c2 = rnd() < 0.3 ? (c === GOLD ? RED : GOLD) : undefined; ball(x, y, 130, 225 * s, 1.9, c, { c2: c2, w: 1.9 }); ball(x, y, 36, 90 * s, 1.2, WHITE, {}); },
     twin: function (x, y, s, c) { ball(x, y, 110, 235 * s, 1.9, c, { w: 1.9 }); ball(x, y, 56, 120 * s, 1.7, c === WHITE ? RED : WHITE, { tw: 1 }); },
@@ -224,7 +257,15 @@
       for (k = 0; k < 10; k++) for (var j = 0; j < 8; j++) { var t = j / 8; spark(x, y, (v[k][0] + (v[k + 1][0] - v[k][0]) * t) * 250 * s, (v[k][1] + (v[k + 1][1] - v[k][1]) * t) * 250 * s, r(1.9, 2.3), c === WHITE ? GOLD : c, { g: 24, tw: 0.4 }); }
       ball(x, y, 26, 60 * s, 1.2, WHITE, {});
     },
-    heart: function (x, y, s) { for (var i = 0; i < 84; i++) { var t = i / 84 * 6.2832, hx = 16 * Math.pow(Math.sin(t), 3), hy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)); spark(x, y, hx * 12.4 * s, hy * 12.4 * s, r(2.1, 2.5), i % 5 ? RED : PINK, { g: 24, tw: 0.4 }); } }
+    heart: function (x, y, s) { for (var i = 0; i < 84; i++) { var t = i / 84 * 6.2832, hx = 16 * Math.pow(Math.sin(t), 3), hy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)); spark(x, y, hx * 12.4 * s, hy * 12.4 * s, r(2.1, 2.5), i % 5 ? RED : PINK, { g: 24, tw: 0.4 }); } },
+    // 完整小羊剪影：按采样点向外炸开成形，随后自然飘落
+    lamb: function (x, y, s, c) {
+      var radius = Math.min(W * 0.42, ground * 0.43, 310);
+      lambPoints.forEach(function (p) {
+        letters.push({ x0: x, y0: y, x: x, y: y, lx: x, ly: y, tx: x + p[0] * radius, ty: y + p[1] * radius, age: 0, fly: r(0.55, 0.75), hold: r(2.8, 3.2), c: p[2], s: r(0.65, 0.95), ph: r(0, 6.28), sp: r(7, 15), tag: 'lamb' });
+      });
+      wordBox = [y - radius * 0.65, y + radius * 0.72];
+    }
   };
   function ball(x, y, n, sp, life, c, o) {
     if (calm) n = Math.round(n * 0.4);
@@ -234,6 +275,10 @@
     }
   }
   function launch(x, y, kind, c, delay, then, scale) {
+    if (window.NianFireworks && !then && kind !== 'lamb' && kind !== 'words') {
+      window.NianFireworks.launch(x, y, kind, c, delay, scale, W, lakeTop);
+      return;
+    }
     var sx = clamp(x + r(-60, 60) * unit, W * 0.06, W * 0.94);
     shells.push({ sx: sx, sy: lakeTop - 2, x: sx, y: lakeTop, tx: x, ty: y, t: -(delay || 0), T: r(0.95, 1.15) * clamp((lakeTop - y) / 420, 0.72, 1.15), kind: kind, c: c, then: then, scale: scale || 1, whistled: false });
   }
@@ -298,14 +343,14 @@
     return { top: top, bottom: Math.max(bottom, top + 90), w: Math.min(W * 0.9, 1040) };
   }
   // Writes a text in the sky: one rocket per line, and every spark flies to its own place in a letter.
-  function write(text, c, hold, delay, instant, tag, yOffset, fontScale, silent) {
+  function write(text, c, hold, delay, instant, tag, yOffset, fontScale, silent, fixedLayout) {
     if (!text) return 0;
-    var z = zone(), l = layout(text, z.w, (z.bottom - z.top) * 0.86, fontScale), total = l.lines.length * l.f * 1.04, y = (z.top + z.bottom) / 2 - total / 2 + l.f * 0.52 + (yOffset || 0);
+    var z = zone(), l = fixedLayout || layout(text, z.w, (z.bottom - z.top) * 0.86, fontScale), total = l.lines.length * l.f * 1.04, y = (z.top + z.bottom) / 2 - total / 2 + l.f * 0.52 + (yOffset || 0);
     var budget = (W < 700 ? 620 : 980) / l.lines.length;
     wordBox = [y - l.f * 0.6, y - l.f * 0.6 + total];
     var isDigit = tag === 'digit';
     l.lines.forEach(function (line, i) {
-      var cy = y + i * l.f * 1.04, set = points(line, l.f, W / 2, cy, budget), col = Array.isArray(c) ? c[i % c.length] : c;
+      var cy = y + i * l.f * 1.04, set = points(line, l.sizes ? l.sizes[i] : l.f, W / 2, cy, budget), col = Array.isArray(c) ? c[i % c.length] : c;
       var go = function (bx, by) {
         var k = Math.max(0.95, set.step * 0.6);
         set.p.forEach(function (p) {
@@ -331,6 +376,7 @@
   function draw(dt) {
     var i, s, c = ctx, buckets = {};
     c.setTransform(D, 0, 0, D, 0, 0); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; c.clearRect(0, 0, W, H);
+    if (window.NianFireworks) window.NianFireworks.draw(c, W, lakeTop, dt);
     // smoke, lit by the bursts around it
     var glowNow = 0; flashes.forEach(function (f) { glowNow += f.v || 0; });
     for (i = smoke.length - 1; i >= 0; i--) {
@@ -393,7 +439,7 @@
       c.stroke();
     }
     // bloom: the same picture, small and blurred, laid over itself
-    var from = fxC, many = clamp(1 - letters.length / 1700, 0.4, 1), n5 = chain.length;
+    var from = fxC, many = clamp(1 - letters.length / 1700, 0.4, 1), n5 = !letters.length && (calm || thrift < 0.8) ? 3 : chain.length;
     for (i = 0; i < n5; i++) { var ch = chain[i]; ch.x.globalCompositeOperation = 'copy'; ch.x.globalAlpha = 1; ch.x.drawImage(from, 0, 0, ch.c.width, ch.c.height); from = ch.c; }
     for (i = n5 - 2; i >= 1; i--) { ch = chain[i]; ch.x.globalCompositeOperation = 'lighter'; ch.x.globalAlpha = 0.85; ch.x.drawImage(chain[i + 1].c, 0, 0, ch.c.width, ch.c.height); }
     c.globalAlpha = 0.95 * many; c.drawImage(bloomA, 0, 0, W, H); c.globalAlpha = 1;
@@ -528,22 +574,40 @@
     }
     if (time >= nextShell && lively > 0) {
       var words = letters.length > 0;
-      // 有文字时降低自动发射密度并收紧到两侧，把中央留给文字
-      var pace = Math.min(lively, words ? 1.1 : lively);
-      nextShell = time + r(words ? 1.1 : 0.7, words ? 2.2 : 1.9) / pace / (calm ? 0.4 : 1);
-      var x = (rnd() < 0.5 ? r(words ? 0.05 : 0.06, words ? 0.22 : 0.28) : r(words ? 0.78 : 0.72, words ? 0.95 : 0.94)) * W, y = ground * r(words ? 0.3 : 0.16, words ? 0.62 : 0.5), small = words ? 0.75 : 1;
-      if (words && W < 700) { small = 0.5; x = (rnd() < 0.5 ? r(0.06, 0.24) : r(0.76, 0.94)) * W; }
-      launch(x, Math.max(56, y), pick(['peony', 'peony', 'twin', 'willow', 'ring', 'snowflake', 'crackle']), pick([GOLD, WHITE, RED, BLUE, PINK, MINT, VIOLET]), 0, null, small);
+      // 略密：文字阶段仍以两侧为主，间隔收窄，并允许偶发中央小尺寸点缀
+      var pace = Math.min(lively, words ? 1.35 : lively);
+      nextShell = time + r(words ? 0.9 : 0.7, words ? 1.8 : 1.9) / pace / (calm ? 0.4 : 1);
+      var center = words && rnd() < 0.16;
+      var x = center ? r(0.38, 0.62) * W : (rnd() < 0.5 ? r(words ? 0.05 : 0.06, words ? 0.24 : 0.28) : r(words ? 0.76 : 0.72, words ? 0.95 : 0.94)) * W;
+      var y = center ? centerY() : ground * r(words ? 0.3 : 0.16, words ? 0.62 : 0.5);
+      var small = center ? 0.6 : (words ? 0.75 : 1);
+      if (words && W < 700 && !center) { small = 0.5; x = (rnd() < 0.5 ? r(0.06, 0.24) : r(0.76, 0.94)) * W; }
+      launch(x, Math.max(56, y), center ? pick(window.FireworkShells.center) : nextKind(), pick([GOLD, WHITE, RED, BLUE, PINK, MINT, VIOLET]), 0, null, small);
     }
   }
-  // 有文字正在展示时，齐射也只走左右两侧，避免中间炸开盖住文字
+  // 中央点缀优先落在文字上方，避免和祝福词重叠
+  function centerY() { return wordBox && wordBox[0] > 150 ? r(70, wordBox[0] - 40) : ground * 0.18; }
+  // 混合形态齐射：同一波依次炸开不同形态；文字阶段以两侧为主，低概率补一发中央小烟花
+  var MIX_KINDS = window.FireworkShells.ambient;
+  var kindBag = [];
+  function nextKind() {
+    if (!kindBag.length) {
+      kindBag = MIX_KINDS.slice();
+      for (var index = kindBag.length - 1; index > 0; index--) {
+        var other = Math.floor(rnd() * (index + 1)), held = kindBag[index];
+        kindBag[index] = kindBag[other]; kindBag[other] = held;
+      }
+    }
+    return kindBag.pop();
+  }
   function salvo(n) {
     var sidesOnly = letters.length > 0;
     for (var i = 0; i < n; i++) {
-      var x = sidesOnly
-        ? (i % 2 ? r(0.76, 0.94) : r(0.06, 0.24)) * W
-        : (n === 1 ? 0.5 : 0.12 + 0.76 * i / (n - 1)) * W;
-      launch(x, Math.max(60, ground * (0.24 + 0.16 * ((i + 1) % 2))), pick(['peony', 'twin', 'willow', 'ring', 'snowflake']), pick([GOLD, RED, BLUE, MINT, PINK, VIOLET]), i * 0.13, null, sidesOnly ? 0.8 : 1);
+      var center = sidesOnly && i === (n >> 1) && rnd() < 0.4;
+      var x = center ? r(0.38, 0.62) * W : sidesOnly ? (i % 2 ? r(0.76, 0.94) : r(0.06, 0.24)) * W : (n === 1 ? 0.5 : 0.12 + 0.76 * i / (n - 1)) * W;
+      var y = center ? centerY() : Math.max(60, ground * (0.24 + 0.16 * ((i + 1) % 2)));
+      var kind = center ? pick(window.FireworkShells.center) : nextKind();
+      launch(x, y, kind, pick([GOLD, RED, BLUE, MINT, PINK, VIOLET]), i * 0.13, null, center ? 0.6 : (sidesOnly ? 0.85 : 1));
     }
   }
   var looping = true;
@@ -552,7 +616,7 @@
   function step(dt) { time += dt; direct(); draw(dt); }
   function frame(t) {
     if (!running) return; requestAnimationFrame(frame);
-    var dt = Math.min(0.05, (t - past) / 1000 || 0.016); past = t; if (hidden || paused) return; step(dt);
+    var dt = Math.min(0.05, (t - past) / 1000 || 0.016); past = t; if (hidden || paused || doc.hidden) return; step(dt);
     // A device that cannot keep up gets a coarser picture instead of a slower show.
     slow = dt > 0.045 ? slow + 1 : Math.max(0, slow - 1); if (slow > 70 && thrift > 0.5 && time > 2) { thrift *= 0.72; slow = 0; resize(); }
   }
@@ -560,8 +624,17 @@
 
   var api = window.Fireworks = {
     play: play, write: write, launch: launch, salvo: salvo, sound: sound, step: step, clean: clean, resize: resize,
+    // 固定双行开场：共用字号约束和文字避让范围，窄屏也不自动拆行。
+    writeOpening: function () {
+      var year = String(T.year || 2027), z = zone(), f = Math.min(z.w / Math.max(measure(year, 100), measure('新年快乐', 84)) * 100, (z.bottom - z.top) * 0.34, W < 700 ? 100 : 150);
+      // 将首行实际字形上沿放在屏幕顶部附近，不受文字区域居中位置影响。
+      var top = Math.min(100, Math.max(36, H * 0.076)), offset = top + f * 1.02 - (z.top + z.bottom) / 2;
+      write(year, [GOLD, WHITE], 2.1, 0, true, 'wish', offset, 1, false, { lines: [year, '新年快乐'], f: f, sizes: [f, f * 0.84] });
+    },
+    lamb: function (x, y) { launch(x, y, 'lamb', GOLD, 0, null, 1.15); },
     colors: { GOLD: GOLD, WHITE: WHITE, RED: RED, BLUE: BLUE, PINK: PINK, MINT: MINT, VIOLET: VIOLET, AMBER: AMBER },
     loop: function (v) { looping = v; }, lively: function (v) { lively = v; }, pause: function (v) { paused = !!v; }, clear: function (onlyTag) {
+      if (!onlyTag && window.NianFireworks) window.NianFireworks.clear();
       letters.forEach(function (l) { if (!onlyTag || l.tag === onlyTag) l.hold = 0; });
       // 同步清掉同类粒子散开后的残留火花，防止上一数字挡住下一数字
       for (var i = sparks.length - 1; i >= 0; i--) {
@@ -574,6 +647,10 @@
   if (window.ResizeObserver) { var tmo; new ResizeObserver(function () { clearTimeout(tmo); tmo = setTimeout(function () { var b = sceneC.parentNode.getBoundingClientRect(); if (Math.round(b.width) !== W || Math.abs(Math.round(b.height) - H) > 90) resize(); }, 120); }).observe(sceneC.parentNode); }
   // The show rests when nobody can see it.
   if (window.IntersectionObserver) new IntersectionObserver(function (e) { hidden = !e[0].isIntersecting; }).observe(sceneC.parentNode);
-  fxC.addEventListener('pointerdown', function (e) { var b = fxC.getBoundingClientRect(), y = e.clientY - b.top; if (y > ground) y = ground * r(0.2, 0.5); launch(e.clientX - b.left, Math.max(50, y), pick(['peony', 'twin', 'willow', 'ring', 'snowflake', 'heart', 'crackle']), pick([GOLD, RED, BLUE, MINT, PINK, VIOLET]), 0); });
+  fxC.addEventListener('pointerdown', function (e) { var b = fxC.getBoundingClientRect(), y = e.clientY - b.top; if (y > ground) y = ground * r(0.2, 0.5); launch(e.clientX - b.left, Math.max(50, y), pick(window.FireworkShells.types), pick([GOLD, RED, BLUE, MINT, PINK, VIOLET]), 0); });
+  if (window.matchMedia) {
+    var motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    motionPreference.addEventListener('change', function (event) { calm = !manual && event.matches; resize(); });
+  }
   start();
 })();

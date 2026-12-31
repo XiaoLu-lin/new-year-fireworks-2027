@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { APP_CONFIG } from '../config';
 
 interface Props {
@@ -42,14 +42,46 @@ export function ControlBar({
   const [wishOpen, setWishOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState(false);
+  const [keyboardInset, setKeyboardInset] = useState(0);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const copyTimer = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+  useEffect(() => {
+    if (!wishOpen) return;
+    const viewport = window.visualViewport;
+    const update = () => {
+      const height = viewport?.height ?? window.innerHeight;
+      document.documentElement.style.setProperty('--visual-height', `${height}px`);
+      setKeyboardInset(Math.max(0, window.innerHeight - height - (viewport?.offsetTop ?? 0)));
+    };
+    update();
+    inputRef.current?.focus({ preventScroll: true });
+    inputRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    viewport?.addEventListener('resize', update);
+    viewport?.addEventListener('scroll', update);
+    return () => {
+      viewport?.removeEventListener('resize', update);
+      viewport?.removeEventListener('scroll', update);
+      document.documentElement.style.removeProperty('--visual-height');
+      toggleRef.current?.focus({ preventScroll: true });
+    };
+  }, [wishOpen]);
 
   const copyShareLink = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // 非安全上下文或权限被拒时静默忽略，用户仍可直接复制地址栏
+      setCopyError(false);
+      window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopied(false), 1800);
+    } catch (error) {
+      // 非安全上下文或权限被拒时，用户仍可直接复制地址栏。
+      console.warn('复制祝福链接失败', error);
+      setCopyError(true);
     }
   };
 
@@ -80,6 +112,7 @@ export function ControlBar({
       <div
         className="control-bar pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-wrap items-end justify-end gap-2 px-3 pb-3 sm:justify-between sm:gap-3 sm:px-8 sm:pb-7"
         data-idle={idle && !wishOpen ? 'true' : 'false'}
+        style={wishOpen ? { bottom: keyboardInset } : undefined}
       >
         <div className="hidden text-[10px] font-light tracking-[0.16em] text-white/35 sm:block">
           {previewing ? (
@@ -125,7 +158,21 @@ export function ControlBar({
           {wishOpen && (
             <div
               className="wish-panel pointer-events-auto absolute bottom-full right-0 mb-3 w-[min(360px,calc(100vw-24px))] rounded-2xl border border-[#c9dcff]/25 bg-[#0b1428]/90 p-4 text-[#e6efff] shadow-[0_20px_60px_rgba(0,0,0,0.5)] backdrop-blur-xl"
+              ref={panelRef}
+              role="dialog"
+              aria-modal="false"
+              aria-label="编辑祝福词"
               onPointerDown={(e) => e.stopPropagation()}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === 'Escape') { event.preventDefault(); setWishOpen(false); }
+                if (event.key === 'Tab') {
+                  const focusable = panelRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)');
+                  const first = focusable?.[0], last = focusable?.[focusable.length - 1];
+                  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+                  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+                }
+              }}
             >
               <div className="mb-3 flex items-center justify-between">
                 <span className="text-xs tracking-[0.18em] text-[#ffe4b8]/90">祝福词顺序</span>
@@ -139,6 +186,11 @@ export function ControlBar({
                 </button>
               </div>
 
+              <div className="mb-3 rounded-xl border border-[#e8c27a]/25 bg-[#e8c27a]/10 px-3 py-2 text-center text-sm text-[#ffe4b8]">
+                <div>{APP_CONFIG.targetYear}</div>
+                <div>新年快乐</div>
+                <div className="mt-1 text-[10px] text-white/40">固定开场 · 同时绽放</div>
+              </div>
               <div className="max-h-56 space-y-1.5 overflow-y-auto pr-0.5">
                 {wishWords.length === 0 && (
                   <div className="py-3 text-center text-xs text-white/35">还没有祝福词，下面添加一个</div>
@@ -190,11 +242,14 @@ export function ControlBar({
               <div className="mt-3 flex gap-2">
                 <input
                   type="text"
+                  ref={inputRef}
+                  aria-label="新祝福词"
                   value={draft}
                   maxLength={16}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') add();
+                    if (e.nativeEvent.isComposing) return;
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); add(); }
                     if (e.key === 'Escape') setWishOpen(false);
                   }}
                   placeholder="输入新祝福词"
@@ -212,7 +267,7 @@ export function ControlBar({
 
               <div className="mt-2.5 flex items-center justify-between gap-2">
                 <p className="text-[10px] leading-relaxed text-white/35">
-                  零点按此顺序逐条绽放（默认第一项 2027，可改）；点词可预览
+                  固定开场后，按以下顺序逐条绽放；点词可预览
                 </p>
                 <div className="flex shrink-0 items-center gap-2">
                   <button
@@ -220,7 +275,7 @@ export function ControlBar({
                     className="text-[10px] text-[#e8c27a]/80 transition hover:text-[#ffe4b8]"
                     onClick={() => void copyShareLink()}
                   >
-                    {copied ? '已复制 ✓' : '复制分享链接'}
+                    {copied ? '已复制 ✓' : copyError ? '复制失败，请复制地址栏' : '复制分享链接'}
                   </button>
                   {!isDefault && (
                     <button
@@ -240,6 +295,8 @@ export function ControlBar({
             type="button"
             className={`${btnClass} ${isDefault ? '' : 'border-[#e8c27a]/55 text-[#ffe4b8]'}`}
             onClick={() => setWishOpen((v) => !v)}
+            ref={toggleRef}
+            aria-expanded={wishOpen}
             title="自定义祝福词与顺序"
           >
             <span className="text-xs leading-none sm:text-sm">✎</span>

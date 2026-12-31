@@ -9,6 +9,12 @@
  * Nginx 反代 SSE 时请给 /api/online/stream 配 proxy_buffering off;
  */
 import http from 'node:http';
+import { isIP } from 'node:net';
+import { pipeline } from 'node:stream';
+import { httpError, readJsonBody, getCookie, adminCookie } from './server/request-utils.mjs';
+import { createAdminSessions, createLoginLimiter } from './server/admin-sessions.mjs';
+import { createStatsStore } from './server/stats-store.mjs';
+import { selectStaticVariant } from './server/static-variant.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -16,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(__dirname, 'dist');
-const DATA_DIR = path.join(__dirname, 'data');
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const STATS_FILE = path.join(DATA_DIR, 'stats.json');
 const TOKEN_FILE = path.join(DATA_DIR, 'admin_token');
 const PORT = Number(process.env.PORT || 8788);
@@ -28,7 +34,8 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const sessions = new Map(); // sessionId -> lastSeen(ms)
 const clients = new Set(); // active SSE responses
-const adminSessions = new Set();
+const adminSessions = createAdminSessions();
+const loginLimiter = createLoginLimiter();
 let lastCount = -1;
 
 function broadcast() {
@@ -45,31 +52,15 @@ function broadcast() {
   }
 }
 
-setInterval(() => {
+const cleanupTimer = setInterval(() => {
+  adminSessions.prune();
+  loginLimiter.prune();
   const now = Date.now();
   for (const [id, seen] of sessions) {
     if (now - seen > HEARTBEAT_TTL) sessions.delete(id);
   }
   broadcast();
 }, CLEAN_INTERVAL);
-
-function readBody(req) {
-  return new Promise((resolve) => {
-    let raw = '';
-    req.on('data', (chunk) => {
-      raw += chunk;
-      if (raw.length > 4096) req.destroy();
-    });
-    req.on('end', () => {
-      try {
-        resolve(JSON.parse(raw || '{}'));
-      } catch {
-        resolve({});
-      }
-    });
-    req.on('error', () => resolve({}));
-  });
-}
 
 function getAdminToken() {
   if (process.env.ADMIN_TOKEN && process.env.ADMIN_TOKEN.trim()) {
@@ -95,81 +86,15 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(x, y);
 }
 
-function getCookie(req, name) {
-  const raw = req.headers.cookie || '';
-  const match = raw.match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`));
-  return match ? decodeURIComponent(match[1]) : '';
-}
-
 function isAdmin(req) {
   const sid = getCookie(req, 'ny_admin');
   return Boolean(sid && adminSessions.has(sid));
 }
 
 // ---------- PV / UV 统计（北京时间按天聚合，持久化 JSON） ----------
-function loadStats() {
-  try {
-    const data = JSON.parse(fs.readFileSync(STATS_FILE, 'utf8'));
-    if (data && typeof data === 'object' && data.days && typeof data.days === 'object') {
-      return {
-        totalPv: Number(data.totalPv) || 0,
-        totalUv: Number(data.totalUv) || 0,
-        days: data.days,
-      };
-    }
-  } catch {
-    // 首次启动或文件损坏时重建
-  }
-  return { totalPv: 0, totalUv: 0, days: {} };
-}
-
-let stats = loadStats();
-
-function saveStats() {
-  const tmp = STATS_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(stats), 'utf8');
-  fs.renameSync(tmp, STATS_FILE);
-}
-
-function todayKey() {
-  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
-}
-
-function recordHit(visitorId) {
-  const day = todayKey();
-  stats.totalPv += 1;
-  const entry = stats.days[day] || (stats.days[day] = { pv: 0, uv: 0, ids: [] });
-  entry.pv += 1;
-  if (!Array.isArray(entry.ids)) entry.ids = [];
-  if (!entry.ids.includes(visitorId)) {
-    entry.ids.push(visitorId);
-    entry.uv += 1;
-    stats.totalUv += 1;
-  }
-  // 只保留最近 90 天明细，避免无限增长
-  const keys = Object.keys(stats.days).sort();
-  while (keys.length > 90) {
-    delete stats.days[keys.shift()];
-  }
-  saveStats();
-}
-
-function summary() {
-  const day = todayKey();
-  const recent = Object.keys(stats.days)
-    .sort()
-    .reverse()
-    .slice(0, 7)
-    .map((d) => ({ day: d, pv: stats.days[d].pv || 0, uv: stats.days[d].uv || 0 }));
-  return {
-    totalPv: stats.totalPv,
-    totalUv: stats.totalUv,
-    todayPv: stats.days[day]?.pv || 0,
-    todayUv: stats.days[day]?.uv || 0,
-    online: sessions.size,
-    recent,
-  };
-}
+const statsStore = await createStatsStore(STATS_FILE);
+function recordHit(visitorId) { statsStore.recordHit(visitorId); }
+function summary() { return { ...statsStore.summary(), online: sessions.size }; }
 
 const ADMIN_HTML = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -254,8 +179,8 @@ function sendHtml(res, html) {
   res.end(html);
 }
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+async function handleRequest(req, res) {
+  const url = new URL(req.url || '/', 'http://localhost');
   const p = url.pathname;
 
   if (p === '/api/online/stream') {
@@ -285,7 +210,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (p === '/api/online/heartbeat' && req.method === 'POST') {
-    const body = await readBody(req);
+    const body = await readJsonBody(req);
     const id = typeof body.id === 'string' ? body.id.trim() : '';
     if (/^[a-zA-Z0-9_-]{8,64}$/.test(id)) {
       sessions.set(id, Date.now());
@@ -297,7 +222,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (p === '/api/online/leave' && (req.method === 'POST' || req.method === 'GET')) {
-    const body = req.method === 'POST' ? await readBody(req) : {};
+    const body = req.method === 'POST' ? await readJsonBody(req) : {};
     const id = typeof body.id === 'string' ? body.id : url.searchParams.get('id') || '';
     if (id && sessions.delete(id)) broadcast();
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -312,7 +237,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (p === '/api/stats/hit' && req.method === 'POST') {
-    const body = await readBody(req);
+    const body = await readJsonBody(req);
     const id = typeof body.id === 'string' ? body.id.trim() : '';
     if (/^[a-zA-Z0-9_-]{8,64}$/.test(id)) recordHit(id);
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -321,13 +246,21 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (p === '/api/admin/login' && req.method === 'POST') {
-    const body = await readBody(req);
+    const forwardedAddress = process.env.TRUST_PROXY === '1' && typeof req.headers['x-real-ip'] === 'string' && isIP(req.headers['x-real-ip']) ? req.headers['x-real-ip'] : null;
+    const attempt = loginLimiter.check(forwardedAddress || req.socket.remoteAddress || 'unknown');
+    if (!attempt.allowed) {
+      res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': attempt.retryAfter });
+      res.end(JSON.stringify({ ok: false, error: 'Too many login attempts' }));
+      req.resume();
+      return;
+    }
+    const body = await readJsonBody(req);
     if (typeof body.token === 'string' && safeEqual(body.token, ADMIN_TOKEN)) {
       const sid = crypto.randomBytes(24).toString('hex');
       adminSessions.add(sid);
       res.writeHead(200, {
         'Content-Type': 'application/json',
-        'Set-Cookie': `ny_admin=${sid}; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400`,
+        'Set-Cookie': adminCookie(req, sid, 86400),
       });
       res.end(JSON.stringify({ ok: true }));
     } else {
@@ -341,7 +274,7 @@ const server = http.createServer(async (req, res) => {
     adminSessions.delete(getCookie(req, 'ny_admin'));
     res.writeHead(200, {
       'Content-Type': 'application/json',
-      'Set-Cookie': 'ny_admin=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0',
+      'Set-Cookie': adminCookie(req, '', 0),
     });
     res.end(JSON.stringify({ ok: true }));
     return;
@@ -365,15 +298,20 @@ const server = http.createServer(async (req, res) => {
   }
 
   // 静态文件托管 dist/，未知路径回退 index.html（兼容 #w= / #m= 分享参数）
-  let rel = decodeURIComponent(p === '/' ? '/index.html' : p);
-  const filePath = path.normalize(path.join(DIST, rel));
-  if (!filePath.startsWith(DIST)) {
+  let rel;
+  try { rel = decodeURIComponent(p === '/' ? '/index.html' : p); }
+  catch { throw httpError(400, 'Invalid URL encoding'); }
+  if (rel.includes('\0')) throw httpError(400, 'Invalid path');
+  const filePath = path.resolve(DIST, '.' + rel);
+  const relative = path.relative(DIST, filePath);
+  if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;
   }
   let target = filePath;
   if (!fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+    if (path.extname(filePath)) throw httpError(404, 'Not found');
     target = path.join(DIST, 'index.html');
   }
   if (!fs.existsSync(target)) {
@@ -382,18 +320,54 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   const ext = path.extname(target).toLowerCase();
+  const variant = selectStaticVariant(target, req.headers['accept-encoding']);
+  if (!variant) {
+    res.writeHead(406, { Vary: 'Accept-Encoding' });
+    res.end('No acceptable content encoding');
+    return;
+  }
   res.writeHead(200, {
+    Vary: 'Accept-Encoding',
+    ...(variant.encoding ? { 'Content-Encoding': variant.encoding } : {}),
+    'Content-Length': fs.statSync(variant.file).size,
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Cache-Control':
       p.startsWith('/assets/')
         ? 'public, max-age=31536000, immutable'
-        : ext === '.html'
+        : ['.html', '.js', '.css'].includes(ext)
           ? 'no-cache'
           : 'public, max-age=3600',
   });
-  fs.createReadStream(target).pipe(res);
+  pipeline(fs.createReadStream(variant.file), res, (error) => {
+    if (error && error.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error('静态文件发送失败', error.code);
+  });
+}
+
+const server = http.createServer((req, res) => {
+  handleRequest(req, res).catch((error) => {
+    const status = Number.isInteger(error.status) ? error.status : 500;
+    if (status >= 500) console.error('请求处理失败', error.code || error.name);
+    if (res.destroyed) return;
+    if (res.headersSent) { res.destroy(); return; }
+    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ ok: false, error: status >= 500 ? 'Internal server error' : error.message }));
+  });
 });
 
+let shuttingDown = false;
+async function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  clearInterval(cleanupTimer);
+  for (const client of clients) client.end();
+  const closed = new Promise((resolve) => server.close(resolve));
+  server.closeIdleConnections();
+  try { await statsStore.flush(); await closed; }
+  catch (error) { console.error('退出时保存统计失败', error.code || error.name); process.exitCode = 1; }
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
+
 server.listen(PORT, HOST, () => {
-  console.log(`New Year server: http://${HOST}:${PORT} (dist + /api/online + /admin)`);
+  console.log(`New Year server: http://${HOST}:${server.address().port} (dist + /api/online + /admin)`);
 });

@@ -9,49 +9,8 @@ import { FireworksHost } from './components/FireworksHost';
 import { CountdownStage } from './components/CountdownStage';
 import { ControlBar } from './components/ControlBar';
 import { OnlineCount } from './components/OnlineCount';
-
-const WISH_WORDS_KEY = 'ny_wish_words_v2';
-const MAX_WISH_WORDS = 8;
-
-function loadWishWords(): string[] {
-  const hash = new URLSearchParams(window.location.hash.slice(1));
-  const hashList = hash.get('w');
-  const hashWish = hash.get('m')?.trim().slice(0, 16);
-
-  // #w= 完整词序分享（优先级最高），逗号分隔；兼容旧 #m= 单句分享
-  if (hashList) {
-    const shared = hashList
-      .split(',')
-      .map((w) => w.trim().slice(0, 16))
-      .filter(Boolean)
-      .slice(0, MAX_WISH_WORDS);
-    if (shared.length) return shared;
-  }
-
-  let list: string[] = [];
-  try {
-    const raw = window.localStorage.getItem(WISH_WORDS_KEY);
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        list = parsed
-          .filter((w): w is string => typeof w === 'string')
-          .map((w) => w.trim().slice(0, 16))
-          .filter(Boolean)
-          .slice(0, MAX_WISH_WORDS);
-      }
-    }
-  } catch {
-    // 隐私模式或旧数据损坏时回退默认
-  }
-  if (!list.length) list = [...APP_CONFIG.defaultFinaleWords];
-  // #m= 沿用历史语义：替换第二项（默认「新年快乐」）
-  if (hashWish) {
-    if (list.length >= 2) list[1] = hashWish;
-    else list.splice(1, 0, hashWish);
-  }
-  return list;
-}
+import { createWishHash, loadWishWords, WISH_WORDS_KEY } from './utils/wish-words';
+import { shouldHandleShortcut } from './utils/keyboard';
 
 export default function App() {
   const [target, setTarget] = useState(() => getTargetTimestamp());
@@ -59,16 +18,18 @@ export default function App() {
 
   const apiRef = useRef<FireworksAPI | null>(null);
   const [engineReady, setEngineReady] = useState(false);
+  const [engineError, setEngineError] = useState(false);
   const [soundOn, setSoundOn] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [idle, setIdle] = useState(false);
   const [previewing, setPreviewing] = useState(false);
-  const [wishWords, setWishWords] = useState<string[]>(loadWishWords);
+  const [wishWords, setWishWords] = useState<string[]>(() => loadWishWords());
 
   const celebratedRef = useRef(false);
   const lastTickRef = useRef<number | null>(null);
   const celebrationTimersRef = useRef<number[]>([]);
   const soundUnlockedRef = useRef(false);
+  const soundOnRef = useRef(false);
   const pointerDownRef = useRef(false);
   const lastLaunchRef = useRef(0);
   const lastActivityRef = useRef(Date.now());
@@ -81,13 +42,17 @@ export default function App() {
   // 加载并初始化底层烟花引擎
   useEffect(() => {
     let alive = true;
+    setEngineError(false);
     loadFireworksEngine().then((api) => {
       if (!alive) return;
       apiRef.current = api;
       api.setCountdownMute(true);
-      api.setSound(false);
+      api.setSound(soundOnRef.current);
       api.setPace(2000);
       setEngineReady(true);
+    }).catch((error: unknown) => {
+      console.error('烟花初始化失败', error);
+      if (alive) setEngineError(true);
     });
     return () => {
       alive = false;
@@ -101,7 +66,7 @@ export default function App() {
     try {
       window.localStorage.setItem(WISH_WORDS_KEY, JSON.stringify(wishWords));
       const url = new URL(window.location.href);
-      url.hash = `w=${encodeURIComponent(wishWords.join(','))}`;
+      url.hash = createWishHash(wishWords);
       window.history.replaceState(null, '', url.toString());
     } catch {
       // 隐私模式下忽略存储失败
@@ -140,15 +105,15 @@ export default function App() {
         // 先收掉倒数音轨，留 90ms 静音缝隙，再以长 beep + sub 撞进零点齐射
         api.endCountdownAudio();
         const t0 = window.setTimeout(() => {
-          if (soundUnlockedRef.current) playMidnightHit();
+          if (soundOnRef.current) playMidnightHit();
           api.beginCelebration();
-          api.celebrate();
+          api.celebrate(() => {
+            api.setWordShell(true);
+          });
         }, 90);
-        // 零点祝福序列约 15 秒走完，之后才启动循环词库，避免插队打乱节奏
-        const t1 = window.setTimeout(() => api.setWordShell(true), 16000);
-        const t2 = window.setTimeout(() => api.setPace(1400), 16000);
-        const t3 = window.setTimeout(() => api.setPace(1800), APP_CONFIG.celebrationPeakMs);
-        celebrationTimersRef.current = [t0, t1, t2, t3];
+        // 等整段祝福和小羊展示完成后启动循环词库，避免固定延时插队。
+        // 持续阶段的频率由引擎按零点后的经过时间平滑调整。
+        celebrationTimersRef.current = [t0];
       }
       return;
     }
@@ -174,17 +139,17 @@ export default function App() {
   const unlockSound = useCallback(() => {
     if (soundUnlockedRef.current) return;
     soundUnlockedRef.current = true;
+    soundOnRef.current = true;
     setSoundOn(true);
     apiRef.current?.setSound(true);
   }, []);
 
   const handleToggleSound = useCallback(() => {
     soundUnlockedRef.current = true;
-    setSoundOn((prev) => {
-      const next = !prev;
-      apiRef.current?.setSound(next);
-      return next;
-    });
+    const next = !soundOnRef.current;
+    soundOnRef.current = next;
+    setSoundOn(next);
+    apiRef.current?.setSound(next);
   }, []);
 
   const handleLaunch = useCallback(() => {
@@ -193,11 +158,8 @@ export default function App() {
   }, [unlockSound]);
 
   const handleToggleFullscreen = useCallback(() => {
-    if (document.fullscreenElement) {
-      void document.exitFullscreen();
-    } else {
-      void document.documentElement.requestFullscreen?.();
-    }
+    const request = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+    void request?.catch((error: unknown) => console.warn('当前浏览器未能切换全屏', error));
   }, []);
 
   const handleWriteText = useCallback(
@@ -255,8 +217,9 @@ export default function App() {
 
   const handlePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
+      if ((event.target as HTMLElement).closest('button, input, textarea, select, [role=dialog]')) return;
       unlockSound();
-      if ((event.target as HTMLElement).closest('button')) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
       pointerDownRef.current = true;
       emitAt(event.clientX, event.clientY);
     },
@@ -278,6 +241,7 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!shouldHandleShortcut(event)) return;
       if (event.code === 'Space') {
         event.preventDefault();
         handleLaunch();
@@ -301,6 +265,15 @@ export default function App() {
     >
       <FireworksHost />
       <OnlineCount />
+      {engineError && (
+        <button
+          type="button"
+          className="fixed left-1/2 top-16 z-30 -translate-x-1/2 rounded-xl bg-[#0b1428]/90 px-4 py-2 text-xs text-[#ffe4b8]"
+          onClick={() => window.location.reload()}
+        >
+          烟花加载失败，点击重试
+        </button>
+      )}
 
       <main className="relative z-10 flex h-full w-full items-center justify-center pb-10 sm:pb-14">
         {!countdown.isCelebrating && <CountdownStage state={countdown} />}

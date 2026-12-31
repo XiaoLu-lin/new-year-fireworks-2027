@@ -6,6 +6,7 @@ ENV NODE_ENV=production \
     PORT=8788
 
 COPY server.mjs package.json ./
+COPY server ./server
 COPY dist ./dist
 RUN mkdir -p /app/data
 

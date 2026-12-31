@@ -9,7 +9,26 @@ import { playCountdownBeep, startCountdownRiser, stopCountdownRiser } from '../u
  * React 层只通过本接口编排，不直接触碰 Canvas 算法。
  */
 
-const ENGINE_SCRIPTS = ['/newyear/sound.js', '/newyear/fireworks.js'];
+const ENGINE_SCRIPTS = [
+  '/fireworks/shell-types.js',
+  '/fireworks/Stage.js',
+  '/fireworks/MyMath.js',
+  '/fireworks/nian-renderer.js',
+  '/newyear/sound.js',
+  '/newyear/fireworks.js',
+].map((src) => `${src}?v=${__ENGINE_VERSION__}`);
+
+/** 零点后第一分钟保持热闹，随后用半分钟平滑降到持续播放频率。 */
+export function getCelebrationPace(elapsedMs: number) {
+  const progress = clamp((elapsedMs - APP_CONFIG.celebrationPeakMs) / 30000, 0, 1);
+  return {
+    lively: 1.15 - progress * 0.5,
+    wordInterval: 10000 + progress * 8000,
+    lambInterval: 18000 + progress * 14000,
+    waveInterval: 9000 + progress * 7000,
+    waveSize: progress < 0.5 ? 3 : 2,
+  };
+}
 
 export interface FireworksAPI {
   setAutoLaunch: (on: boolean) => void;
@@ -25,13 +44,13 @@ export interface FireworksAPI {
   endCountdownAudio: () => void;
   /** 立即用烟花在夜空写出自定义文字 */
   writeText: (text: string) => void;
-  /** 设置 2027 之后的祝福词顺序（零点序列与循环词库共用） */
+  /** 设置固定开场之后的祝福词顺序（零点序列与循环词库共用） */
   setFinaleWords: (words: string[]) => void;
   launch: (x?: number, y?: number) => void;
   /** 每秒用烟花火花在空中写出 10、9、8…… */
   launchDigit: (text: number | string, opts?: { fontSize?: number; life?: number; y?: number; riseMs?: number }) => void;
   beginCelebration: () => void;
-  celebrate: () => void;
+  celebrate: (onComplete?: () => void) => void;
   /** 复位到倒计时状态：清掉零点脚本与残留粒子，供底部「10 秒预览」重放 */
   resetForCountdown: () => void;
   destroy: () => void;
@@ -42,6 +61,8 @@ interface EngineAPI {
   write: (text: string, c: number | number[], hold: number, delay?: number, instant?: boolean, tag?: string, yOffset?: number, fontScale?: number, silent?: boolean) => number;
   launch: (x: number, y: number, kind: string, c: number, delay?: number, then?: (x: number, y: number) => void, scale?: number) => void;
   salvo: (n: number) => void;
+  writeOpening: () => void;
+  lamb?: (x: number, y: number) => void;
   sound: { set: (on: boolean) => void; on: boolean };
   loop: (v: boolean) => void;
   lively: (v: number) => void;
@@ -54,15 +75,36 @@ interface EngineAPI {
 
 let enginePromise: Promise<FireworksAPI> | null = null;
 
-function loadScript(src: string): Promise<void> {
-  return new Promise((resolve, reject) => {
+const scriptLoads = new Map<string, Promise<void>>();
+
+function loadScript(src: string, isReady: () => boolean): Promise<void> {
+  if (isReady()) return Promise.resolve();
+  const existing = scriptLoads.get(src);
+  if (existing) return existing;
+  const loading = new Promise<void>((resolve, reject) => {
     const script = document.createElement('script');
     script.src = src;
+    // 请求已由 preload 并行发起；逐阶段执行，失败时不运行依赖它的脚本。
     script.async = false;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error(`加载烟花引擎脚本失败: ${src}`));
+    const timer = window.setTimeout(() => fail('下载超时'), 20000);
+    function fail(reason: string) {
+      window.clearTimeout(timer);
+      script.onload = null;
+      script.onerror = null;
+      script.remove();
+      scriptLoads.delete(src);
+      reject(new Error(`加载烟花引擎失败（${reason}）: ${src}`));
+    }
+    script.onload = () => {
+      window.clearTimeout(timer);
+      if (!isReady()) { fail('初始化未完成'); return; }
+      resolve();
+    };
+    script.onerror = () => fail('网络错误');
     document.body.appendChild(script);
   });
+  scriptLoads.set(src, loading);
+  return loading;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -70,16 +112,24 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 async function bootstrap(): Promise<FireworksAPI> {
-  window.WISH = { lang: 'zh', theme: 'newyear' };
+  window.WISH = { lang: 'zh', theme: 'newyear', year: APP_CONFIG.targetYear };
 
-  try {
-    await document.fonts.ready;
-  } catch {
-    // 字体失败时降级系统字体
-  }
-
+  // Canvas 使用系统字体；首页不必等待 DOM 的装饰字体下载完成。
+  const readyChecks = [
+    () => Array.isArray(window.FireworkShells?.types),
+    () => typeof window.FireworkStage === 'function',
+    () => typeof window.FireworkMath?.random === 'function',
+    () => typeof window.NianFireworks?.launch === 'function',
+    () => typeof window.NewYearSound?.setEnabled === 'function',
+    () => typeof window.Fireworks?.writeOpening === 'function',
+  ];
   for (const src of ENGINE_SCRIPTS) {
-    await loadScript(src);
+    const preload = document.createElement('link');
+    preload.rel = 'preload'; preload.as = 'script'; preload.href = src;
+    document.head.appendChild(preload);
+  }
+  for (let index = 0; index < ENGINE_SCRIPTS.length; index++) {
+    await loadScript(ENGINE_SCRIPTS[index], readyChecks[index]);
   }
   await new Promise((r) => window.requestAnimationFrame(() => r(null)));
 
@@ -92,9 +142,11 @@ async function bootstrap(): Promise<FireworksAPI> {
   let soundEnabled = false;
   let countdownMute = false;
   let celebrating = false;
+  let celebrationStartedAt = 0;
   const wordTimer: number[] = [];
 
   // 零点祝福词顺序由 React 层统一传入，引擎只负责按序播放
+  let continuousWordIndex = 0;
   let finaleWords: string[] = [...APP_CONFIG.defaultFinaleWords];
 
   const applySound = () => {
@@ -116,19 +168,40 @@ async function bootstrap(): Promise<FireworksAPI> {
   };
 
   const launchWord = () => {
+    if (!finaleWords.length) return;
     const C = F.colors;
-    const words = finaleWords.length ? finaleWords : [APP_CONFIG.headline];
-    const word = words[Math.floor(Math.random() * words.length)];
+    const word = finaleWords[continuousWordIndex++ % finaleWords.length];
     const palette = [C.GOLD, C.WHITE, C.PINK, C.AMBER, [C.GOLD, C.WHITE]];
-    const color = palette[Math.floor(Math.random() * palette.length)];
-    F.loop(false);
-    F.play([
-      { words: word, c: color, hold: 3.0, yOffset: -F.size[1] * 0.12, fontScale: 0.7 },
-      { salvo: 5, wait: 1.6 },
-    ], () => {
-      F.play([]);
-      F.loop(true);
-    });
+    // 持续阶段直接写字，与烟花、小羊并行，不替换开场脚本或暂停发射。
+    F.clear('wish');
+    F.write(word, palette[Math.floor(Math.random() * palette.length)], 2.6, 0, true, 'wish', -F.size[1] * 0.12, 0.7);
+  };
+
+  const startContinuousShow = () => {
+    let nextWord = performance.now() + 3000;
+    let nextLamb = performance.now() + 10000;
+    let nextWave = performance.now() + 6000;
+    const tick = () => {
+      if (!celebrating) return;
+      const now = performance.now();
+      const pace = getCelebrationPace(now - celebrationStartedAt);
+      F.lively(pace.lively);
+      if (document.hidden) {
+        // 返回前台后重新错开事件，不补发后台积累的齐射。
+        nextWord = now + pace.wordInterval;
+        nextLamb = now + pace.lambInterval;
+        nextWave = now + pace.waveInterval;
+      } else {
+        if (now >= nextWord) { launchWord(); nextWord = now + pace.wordInterval; }
+        if (now >= nextLamb) {
+          F.lamb?.(F.size[0] * (Math.random() < 0.5 ? 0.38 : 0.62), F.size[2] * 0.43);
+          nextLamb = now + pace.lambInterval;
+        }
+        if (now >= nextWave) { F.salvo(pace.waveSize); nextWave = now + pace.waveInterval; }
+      }
+      wordTimer[0] = window.setTimeout(tick, 1000);
+    };
+    tick();
   };
 
   return {
@@ -148,7 +221,7 @@ async function bootstrap(): Promise<FireworksAPI> {
     setWordShell(on) {
       clearWordTimers();
       if (on && celebrating) {
-        wordTimer.push(window.setInterval(launchWord, 14000));
+        startContinuousShow();
       }
     },
     setSound(on) {
@@ -167,19 +240,21 @@ async function bootstrap(): Promise<FireworksAPI> {
       stopCountdownRiser();
     },
     writeText(text) {
-      const clean = text.trim().slice(0, 16);
+      const clean = Array.from(text.trim()).slice(0, 16).join('');
       if (!clean) return;
       // instant=true + 'wish' 标记：立刻成形，偏上显示避开中央倒数数字，且不被 clear('digit') 清掉
       F.write(clean, F.colors.GOLD, 3.4, 0, true, 'wish', -F.size[1] * 0.12, 0.7);
     },
     setFinaleWords(words) {
-      const clean = words.map((w) => w.trim().slice(0, 16)).filter(Boolean).slice(0, 8);
-      finaleWords = clean.length ? clean : [...APP_CONFIG.defaultFinaleWords];
+      const clean = words.map((w) => Array.from(w.trim()).slice(0, 16).join('')).filter(Boolean).slice(0, 8);
+      finaleWords = clean;
+      continuousWordIndex = 0;
     },
     launch(x, y) {
       const [W, , ground] = F.size;
       const C = F.colors;
-      const kinds = ['peony', 'twin', 'willow', 'ring', 'snowflake', 'crackle'];
+      const kinds = window.FireworkShells?.types;
+      if (!kinds?.length) return;
       const palette = [C.GOLD, C.WHITE, C.RED, C.BLUE, C.PINK, C.MINT, C.VIOLET];
       F.launch(
         clamp(x ?? W * (0.2 + Math.random() * 0.6), 40, W - 40),
@@ -204,13 +279,14 @@ async function bootstrap(): Promise<FireworksAPI> {
     },
     beginCelebration() {
       celebrating = true;
+      celebrationStartedAt = performance.now();
       countdownMute = false;
       applySound();
       F.clear();
       F.lively(3.2);
       F.salvo(9);
     },
-    celebrate() {
+    celebrate(onComplete) {
       celebrating = true;
       countdownMute = false;
       applySound();
@@ -218,7 +294,7 @@ async function bootstrap(): Promise<FireworksAPI> {
       const palette = [C.GOLD, C.WHITE, C.PINK, C.AMBER, C.VIOLET];
 
       // 全部按用户自定义顺序逐条绽放，统一停留与切换节奏
-      const custom = finaleWords.length ? finaleWords : [...APP_CONFIG.defaultFinaleWords];
+      const custom = finaleWords;
       const words: Array<{ text: string; hold: number; wait: number; color: number | number[] }> = custom.map(
         (w, i) => ({
           text: w,
@@ -228,15 +304,38 @@ async function bootstrap(): Promise<FireworksAPI> {
         }),
       );
 
-      // 用 call + wait 精确控时：instant 直出避开引擎默认 1.95s 升空/收尾，每条同时配齐射
-      const script: object[] = words.map((w, i) => ({
-        call: () => {
-          F.clear('wish');
-          F.write(w.text, w.color, w.hold, 0, true, 'wish', -F.size[1] * 0.12, 0.7);
-          F.salvo(i % 2 === 0 ? 9 : 7);
-        },
-        wait: w.wait,
-      }));
+      // 用 call + wait 精确控时：instant 直出避开引擎默认 1.95s 升空/收尾，每条同时配混合齐射
+      const script: object[] = [];
+      {
+        script.push({
+          call: () => {
+            F.clear('wish');
+            F.writeOpening();
+            F.salvo(9);
+          },
+          wait: 3.0,
+        });
+        const [W, , ground] = F.size;
+        script.push({ call: () => F.lamb?.(W * 0.5, ground * 0.43), wait: 0.45 });
+      }
+      const lambSlots = new Set([Math.ceil(words.length / 2) - 1, words.length - 1]);
+      words.forEach((w, i) => {
+        script.push({
+          call: () => {
+            F.clear('wish');
+            F.write(w.text, w.color, w.hold, 0, true, 'wish', -F.size[1] * 0.12, 0.7);
+            F.salvo(i % 2 === 0 ? 9 : 7);
+          },
+          wait: w.wait,
+        });
+        // 中段与结尾各加一只；祝福较少时去重，避免连续重复。
+        if (lambSlots.has(i)) {
+          script.push({
+            call: () => F.lamb?.(F.size[0] * 0.5, F.size[2] * 0.43),
+            wait: 0.45,
+          });
+        }
+      });
       script.push({ salvo: 9, wait: 2.0 });
 
       F.loop(false);
@@ -244,6 +343,7 @@ async function bootstrap(): Promise<FireworksAPI> {
         F.play([]);
         F.loop(true);
         F.lively(2.0);
+        onComplete?.();
       });
     },
     resetForCountdown() {
@@ -266,7 +366,10 @@ async function bootstrap(): Promise<FireworksAPI> {
 
 export function loadFireworksEngine(): Promise<FireworksAPI> {
   if (!enginePromise) {
-    enginePromise = bootstrap();
+    enginePromise = bootstrap().catch((error: unknown) => {
+      enginePromise = null;
+      throw error;
+    });
   }
   return enginePromise;
 }

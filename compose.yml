@@ -6,6 +6,7 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 8788
+      TRUST_PROXY: "1"
     ports:
       - "127.0.0.1:8788:8788"
     volumes:
